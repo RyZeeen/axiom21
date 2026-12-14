@@ -69,7 +69,8 @@
     push: () => { tone(600, 0.12, { gain: 0.08 }); tone(600, 0.12, { gain: 0.08, delay: 0.16 }); },
     bust: () => noise(0.35, { freq: 300, q: 0.5, gain: 0.35, type: 'lowpass' }),
     shuffle: () => { for (let i = 0; i < 14; i++) noise(0.05, { freq: 2500 + Math.random() * 1500, gain: 0.18, delay: i * 0.045 }); },
-    error: () => tone(200, 0.15, { gain: 0.08, type: 'square' })
+    error: () => tone(200, 0.15, { gain: 0.08, type: 'square' }),
+    tick: () => { tone(2400 + Math.random() * 600, 0.018, { gain: 0.05, type: 'square' }); noise(0.015, { freq: 4000, gain: 0.08 }); }
   };
 
   window.Sound = {

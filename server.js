@@ -11,7 +11,8 @@ const os = require('os');
 const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
-const { Room, cleanName } = require('./src/room');
+const { cleanName } = require('./src/base');
+const { GAMES } = require('./src/games');
 
 const PORT = process.env.PORT !== undefined && process.env.PORT !== '' ? Number(process.env.PORT) : 3000;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -118,17 +119,25 @@ io.on('connection', (socket) => {
     });
   }
 
-  on('room:create', false, ({ name, settings }) => {
+  /** Événements propres au blackjack : refusés sur les autres tables. */
+  const bj = () => {
+    if (ctx.room.game !== 'blackjack') throw new Error('Action réservée au blackjack.');
+    return ctx.room;
+  };
+
+  on('room:create', false, ({ name, settings, game }) => {
     if (ctx) throw new Error('Quittez d\'abord la salle actuelle.');
     if (rooms.size >= MAX_ROOMS) throw new Error('Serveur plein, réessayez plus tard.');
+    const kind = typeof game === 'string' && GAMES[game] ? game : 'blackjack';
+    const RoomClass = GAMES[kind]();
     const code = makeCode();
-    const room = new Room({ code, io, settings });
+    const room = new RoomClass({ code, io, settings });
     rooms.set(code, room);
     const p = room.addPlayer({ name: cleanName(name), socketId: socket.id });
     bind(room, p);
     room.say('welcome', { name: p.name });
     room.broadcast();
-    return { code, token: p.token, playerId: p.id };
+    return { code, token: p.token, playerId: p.id, game: kind };
   });
 
   on('room:join', false, ({ code, name }) => {
@@ -184,12 +193,14 @@ io.on('connection', (socket) => {
   });
 
   on('seat:take', true, () => ctx.room.takeSeat(ctx.player));
-  on('bet:place', true, ({ amount, sides }) => ctx.room.placeBet(ctx.player, amount, sides));
-  on('bet:cancel', true, () => ctx.room.cancelBet(ctx.player));
-  on('action', true, ({ type }) => ctx.room.act(ctx.player, String(type)));
-  on('insurance', true, ({ take }) => ctx.room.insurance(ctx.player, take === true));
+  on('bet:place', true, ({ amount, sides }) => bj().placeBet(ctx.player, amount, sides));
+  on('bet:cancel', true, () => bj().cancelBet(ctx.player));
+  on('action', true, ({ type }) => bj().act(ctx.player, String(type)));
+  on('insurance', true, ({ take }) => bj().insurance(ctx.player, take === true));
   on('rebuy', true, () => ctx.room.rebuy(ctx.player));
   on('chat', true, ({ text }) => ctx.room.chat(ctx.player, text));
+  // Actions des autres jeux (poker, roulette, baccara) : un seul point d'entrée validé par la table
+  on('game:action', true, (payload) => ctx.room.handle(ctx.player, payload) || {});
 
   socket.on('disconnect', () => {
     if (!ctx) return;

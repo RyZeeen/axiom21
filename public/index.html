@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>AXIOM 21 — Blackjack multijoueur</title>
+  <title>AXIOM 21 — Casino multijoueur</title>
   <meta name="description" content="Blackjack multijoueur en temps réel avec un croupier IA. Créez une table, partagez le code, jouez entre amis." />
   <meta name="theme-color" content="#06261c" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2306261c'/%3E%3Cpath fill='%23d9b45a' d='M50 14c5 10 30 23 30 39 0 10-7 16-16 16-6 0-10-3-12-7 0 6 3 11 9 15H39c6-4 9-9 9-15-2 4-6 7-12 7-9 0-16-6-16-16 0-16 25-29 30-39z'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=1.3.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.2.0" />
+  <link rel="stylesheet" href="css/games.css?v=2.2.0" />
 </head>
 <body>
   <!-- ============================== ACCUEIL ============================== -->
@@ -22,7 +23,12 @@
           <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#suit-S" x="12" y="10" width="76" height="76" fill="url(#g-gold)" /></svg>
         </div>
         <h1>AXIOM<span>21</span></h1>
-        <p class="tagline">Blackjack multijoueur <i>·</i> Croupier IA</p>
+        <p class="tagline">Casino multijoueur <i>·</i> Croupier IA</p>
+      </div>
+
+      <div class="field">
+        <span>Jeu</span>
+        <div class="game-picker" id="gamePicker"></div>
       </div>
 
       <label class="field">
@@ -38,7 +44,7 @@
       <div class="home-actions">
         <button class="btn btn-gold btn-lg" id="btnCreate">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          Créer une table
+          <span id="btnCreateLabel">Créer une table</span>
         </button>
         <div class="or"><span>ou</span></div>
         <div class="join-row">
@@ -46,7 +52,7 @@
           <button class="btn btn-ghost btn-lg" id="btnJoin">Rejoindre</button>
         </div>
       </div>
-      <p class="home-foot">Partagez le code à 5 caractères avec vos amis — jusqu'à 10 joueurs par table, bots IA inclus.</p>
+      <p class="home-foot">Blackjack, poker, roulette, baccara. Partagez le code à 5 caractères avec vos amis — jusqu'à 10 joueurs par table, bots IA inclus.</p>
     </div>
   </section>
 
@@ -131,8 +137,11 @@
           </div>
 
           <div id="seats"></div>
-          <div class="center-msg" id="centerMsg"></div>
         </div>
+        <div class="stage game-stage" id="stage-poker"></div>
+        <div class="stage game-stage" id="stage-roulette"></div>
+        <div class="stage game-stage" id="stage-baccarat"></div>
+        <div class="center-msg" id="centerMsg"></div>
       </div>
 
       <aside class="side" id="side">
@@ -151,7 +160,7 @@
           </form>
         </div>
         <div class="tab-body" data-body="log"><ol class="log-list" id="logList"></ol></div>
-        <div class="tab-body" data-body="board"><div id="board"></div><h4 class="side-h">Historique du croupier</h4><div class="history" id="history"></div></div>
+        <div class="tab-body" data-body="board"><div id="board"></div><h4 class="side-h" id="historyTitle">Historique du croupier</h4><div class="history" id="history"></div></div>
         <div class="tab-body" data-body="rules"><div id="rulesBox" class="rules-box"></div></div>
       </aside>
     </main>
@@ -207,7 +216,7 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="config.js?v=1.3.0"></script>
+  <script src="config.js?v=2.2.0"></script>
   <script>
     // Charge le client Socket.IO depuis le serveur de jeu (même origine ou BJ_CONFIG.SERVER_URL)
     (function () {
@@ -219,9 +228,14 @@
       document.head.appendChild(s);
     })();
   </script>
-  <script src="js/strategy.js?v=1.3.0"></script>
-  <script src="js/cards.js?v=1.3.0"></script>
-  <script src="js/sound.js?v=1.3.0"></script>
-  <script src="js/app.js?v=1.3.0"></script>
+  <script src="js/strategy.js?v=2.2.0"></script>
+  <script src="js/pokereval.js?v=2.2.0"></script>
+  <script src="js/roulette-rules.js?v=2.2.0"></script>
+  <script src="js/cards.js?v=2.2.0"></script>
+  <script src="js/sound.js?v=2.2.0"></script>
+  <script src="js/games/poker-ui.js?v=2.2.0"></script>
+  <script src="js/games/roulette-ui.js?v=2.2.0"></script>
+  <script src="js/games/baccarat-ui.js?v=2.2.0"></script>
+  <script src="js/app.js?v=2.2.0"></script>
 </body>
 </html>

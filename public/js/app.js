@@ -17,7 +17,7 @@
     del(k) { try { localStorage.removeItem(k); } catch (_) {} }
   };
 
-  const prefs = Object.assign({ name: '', back: 'royal', sound: true, voice: false, autoHint: false }, store.get(PREFS_KEY, {}));
+  const prefs = Object.assign({ name: '', back: 'royal', sound: true, voice: false, autoHint: false, game: 'blackjack' }, store.get(PREFS_KEY, {}));
   const savePrefs = () => store.set(PREFS_KEY, prefs);
   let session = store.get(SESSION_KEY, null);
 
@@ -180,6 +180,8 @@
     $('#dealerHand').innerHTML = '';
     S.seatCount = 0;
     S.settingsFormKey = '';
+    delete document.body.dataset.game;
+    placeDealer();
     document.body.classList.remove('is-host');
     const url = new URL(location.href);
     url.searchParams.delete('room');
@@ -198,7 +200,29 @@
   }
 
   // ================================================================ accueil
+  const GAME_INFO = {
+    blackjack: { label: 'Blackjack', icon: '♠', sub: 'Battez AXIOM, side bets' },
+    poker: { label: 'Poker', icon: '♣', sub: "Texas Hold'em No-Limit" },
+    roulette: { label: 'Roulette', icon: '◎', sub: 'Européenne, un zéro' },
+    baccarat: { label: 'Baccara', icon: '♦', sub: 'Punto Banco' }
+  };
+  const gameOf = () => (S.st && S.st.game) || 'blackjack';
+  const UI = () => (gameOf() === 'blackjack' ? null : window.GameUI && window.GameUI[gameOf()]);
+
   function buildHome() {
+    const gp = $('#gamePicker');
+    gp.innerHTML = Object.entries(GAME_INFO).map(([k, g]) =>
+      `<button type="button" class="game-opt ${prefs.game === k ? 'sel' : ''}" data-game="${k}"><i>${g.icon}</i><b>${g.label}</b><small>${g.sub}</small></button>`).join('');
+    gp.addEventListener('click', (e) => {
+      const b = e.target.closest('.game-opt');
+      if (!b) return;
+      prefs.game = b.dataset.game;
+      savePrefs();
+      $$('.game-opt').forEach((x) => x.classList.toggle('sel', x === b));
+      $('#btnCreateLabel').textContent = 'Créer une table de ' + GAME_INFO[prefs.game].label;
+      Sound.play('click');
+    });
+    $('#btnCreateLabel').textContent = 'Créer une table de ' + GAME_INFO[prefs.game].label;
     const picker = $('#backPicker');
     picker.innerHTML = Object.entries(Cards.BACKS).map(([k, b]) =>
       `<button type="button" class="back-opt ${prefs.back === k ? 'sel' : ''}" data-back="${k}"><span class="mini">${Cards.back(k)}</span>${b.label}</button>`).join('');
@@ -248,7 +272,7 @@
     };
     $('#btnCreate').addEventListener('click', async () => {
       Sound.unlock();
-      const r = await call('room:create', { name: getName() });
+      const r = await call('room:create', { name: getName(), game: prefs.game });
       if (r.ok) { saveSession(r.code, r.token); enterGame(r.code); }
     });
     $('#btnJoin').addEventListener('click', async () => {
@@ -272,22 +296,28 @@
   }
 
   // ================================================================ mise à l'échelle de la scène
+  function activeStage() {
+    return gameOf() === 'blackjack' ? $('#stage') : $('#stage-' + gameOf());
+  }
+
   function fit() {
     const wrap = $('#stageWrap');
-    const stage = $('#stage');
+    const stage = activeStage();
     const w = wrap.clientWidth;
     const h = wrap.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h || !stage) return;
     const portrait = w < 900 && w / h < 0.9;
+    $$('.stage').forEach((el) => el.classList.toggle('portrait', portrait));
     if (portrait !== S.portrait) {
       S.portrait = portrait;
-      stage.classList.toggle('portrait', portrait);
       wrap.classList.toggle('portrait', portrait);
       S.seatCount = 0; // reconstruire les places avec la bonne géométrie
-      if (S.st) renderSeats(S.st);
+      if (S.st && gameOf() === 'blackjack') renderSeats(S.st);
+      if (UI() && UI().onOrientation) UI().onOrientation(portrait);
     }
-    const W = portrait ? 800 : 1280;
-    const H = portrait ? (S.portraitH || 720) : 720;
+    let W = portrait ? 800 : 1280;
+    let H = portrait ? (S.portraitH || 720) : 720;
+    if (UI()) ({ W, H } = UI().size(portrait, S.st));
     stage.style.width = W + 'px';
     stage.style.height = H + 'px';
     const s = portrait ? w / W : Math.min(w / W, h / H);
@@ -320,7 +350,23 @@
     S.st = st;
     S.me = st.players.find((p) => p.id === st.you) || null;
     document.body.classList.toggle('is-host', st.hostId === st.you);
+    if (document.body.dataset.game !== st.game) {
+      document.body.dataset.game = st.game;
+      S.settingsFormKey = '';
+      S.rulesKey = '';
+      S.dockKey = '';
+      buildSettingsForm();
+      placeDealer();
+      requestAnimationFrame(fit);
+    }
     if ($('#game').classList.contains('hidden')) enterGame(st.code);
+    if (st.game !== 'blackjack') {
+      const ui = window.GameUI[st.game];
+      if (ui.onState) ui.onState(prev && prev.game === st.game ? prev : null, st, S.noAnim);
+      render();
+      S.noAnim = false;
+      return;
+    }
 
     const phaseChanged = !prev || prev.phase !== st.phase;
     if (phaseChanged && st.phase === 'betting') {
@@ -409,6 +455,16 @@
   function render() {
     const st = S.st;
     if (!st) return;
+    if (st.game !== 'blackjack') {
+      collectStale(st);
+      renderTop(st);
+      renderBank(st);
+      UI().render(st);
+      renderLobby(st);
+      renderSide(st);
+      detached.clear();
+      return;
+    }
     collectStale(st);
     renderTop(st);
     renderFelt(st);
@@ -425,6 +481,10 @@
     $('#codeText').textContent = st.code;
     const seated = st.players.filter((p) => p.seat !== null).length;
     const labels = { lobby: 'Salon', betting: 'Mises', dealing: 'Distribution', insurance: 'Assurance', playing: 'Jeu', dealer: 'Croupier', settle: 'Résultats' };
+    if (UI()) {
+      const info = UI().topInfo(st);
+      $('#topInfo').innerHTML = `<span><b>${GAME_INFO[st.game].label}</b></span><span>${st.game === 'poker' ? 'Main' : 'Tour'} <b>${st.round || '—'}</b></span><span>Joueurs <b>${seated}/${st.settings.maxSeats}</b></span>${info}`;
+    } else
     $('#topInfo').innerHTML = `<span>Manche <b>${st.round || '—'}</b></span><span>Joueurs <b>${seated}/${st.settings.maxSeats}</b></span><span>Mises <b>${fmt(st.settings.minBet)}–${fmt(st.settings.maxBet)}</b></span><span>Phase <b>${labels[st.phase] || st.phase}</b></span>`;
     const cp = $('#countPill');
     if (st.count) {
@@ -486,12 +546,14 @@
   const detached = new Map();
   function findCard(id) {
     if (detached.has(id)) { const el = detached.get(id); detached.delete(id); return el; }
-    return $('#stage').querySelector(`.card[data-id="${CSS.escape(id)}"]:not(.collect)`);
+    return activeStage().querySelector(`.card[data-id="${CSS.escape(id)}"]:not(.collect)`);
   }
 
   function animateDeal(el) {
     if (S.noAnim) return;
-    const shoe = $('#shoe').getBoundingClientRect();
+    const shoeEl = activeStage().querySelector('.shoe, [data-shoe]');
+    if (!shoeEl) return;
+    const shoe = shoeEl.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const seat = el.closest('.seat');
     const k = (S.scale || 1) * (seat ? Number(seat.style.getPropertyValue('--ss')) || 1 : 1);
@@ -521,14 +583,18 @@
   /** Les cartes qui ne sont plus dans l'état partent vers la défausse. */
   function collectStale(st) {
     const live = new Set();
-    st.dealer.cards.forEach((c) => live.add(c.id));
-    st.players.forEach((p) => p.hands.forEach((h) => h.cards.forEach((c) => live.add(c.id))));
-    const stage = $('#stage');
+    if (UI()) UI().liveCards(st).forEach((id) => live.add(id));
+    else {
+      st.dealer.cards.forEach((c) => live.add(c.id));
+      st.players.forEach((p) => p.hands.forEach((h) => h.cards.forEach((c) => live.add(c.id))));
+    }
+    const stage = activeStage();
     const stale = $$('.card[data-id]', stage).filter((el) => !live.has(el.dataset.id) && !el.classList.contains('collect'));
     if (!stale.length) return;
     if (S.noAnim) { stale.forEach((el) => el.remove()); return; }
     const sr = stage.getBoundingClientRect();
-    const dr = $('.discard-tray').getBoundingClientRect();
+    const tray = stage.querySelector('.discard-tray');
+    const dr = tray ? tray.getBoundingClientRect() : { left: sr.left + sr.width / 2, top: sr.top - 40, width: 0, height: 0 };
     const k = S.scale || 1;
     const tx = (dr.left + dr.width / 2 - sr.left) / k;
     const ty = (dr.top + dr.height / 2 - sr.top) / k;
@@ -830,6 +896,25 @@
     });
   }
 
+  /** Solde et bénéfice dans le dock (jeux autres que le blackjack). */
+  function renderBank(st) {
+    const me = S.me;
+    if (!me) return;
+    $('#bankValue').textContent = fmt(me.chips);
+    const delta = $('#bankDelta');
+    const settled = UI().settledPhase === st.phase && me.lastNet != null;
+    if (settled) {
+      delta.textContent = me.lastNet === 0 ? '± 0' : signed(me.lastNet);
+      delta.className = me.lastNet > 0 ? 'pos' : me.lastNet < 0 ? 'neg' : '';
+    } else if (me.wagered) {
+      delta.textContent = `misé ${fmt(me.wagered)}`;
+      delta.className = '';
+    } else {
+      delta.textContent = me.profit ? `bénéfice ${signed(me.profit)}${me.rebuys ? ` · ${me.rebuys} recave${me.rebuys > 1 ? 's' : ''}` : ''}` : (me.rebuys ? `${me.rebuys} recave${me.rebuys > 1 ? 's' : ''}` : '');
+      delta.className = me.profit > 0 ? 'pos' : me.profit < 0 ? 'neg' : '';
+    }
+  }
+
   function renderDock(st) {
     const me = S.me;
     const bankV = $('#bankValue');
@@ -1067,20 +1152,27 @@
     { k: 'allowRebuy', label: 'Recave autorisée', type: 'toggle' },
     { k: 'showCount', label: 'Comptage Hi-Lo visible', type: 'toggle' },
     { k: 'sidePerfectPairs', label: 'Side bet Paires parfaites', type: 'toggle' },
-    { k: 'side21p3', label: 'Side bet 21+3', type: 'toggle' }
+    { k: 'side21p3', label: 'Side bet 21+3', type: 'toggle' },
+    { k: 'roast', label: 'Croupier insolent (langage grossier, 18+)', type: 'toggle' },
+    { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' }
   ];
+
+  const fieldsFor = () => (UI() ? UI().fields : FIELDS);
+  let settingsBound = false;
 
   function buildSettingsForm() {
     const f = $('#settingsForm');
-    f.innerHTML = FIELDS.map((fd) => {
+    f.innerHTML = fieldsFor().map((fd) => {
       if (fd.type === 'toggle') return `<label class="set-row toggle"><span>${fd.label}</span><span class="sw"><input type="checkbox" name="${fd.k}"><i></i></span></label>`;
       if (fd.type === 'select') return `<label class="set-row"><span>${fd.label}</span><select name="${fd.k}">${fd.opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`;
       return `<label class="set-row"><span>${fd.label}</span><input type="number" name="${fd.k}" inputmode="numeric" ${fd.min ? `min="${fd.min}"` : ''} ${fd.max ? `max="${fd.max}"` : ''} step="1"></label>`;
     }).join('');
+    if (settingsBound) return;
+    settingsBound = true;
     f.addEventListener('change', async () => {
       if (!S.st || S.st.hostId !== S.st.you || S.st.phase !== 'lobby') return;
       const out = {};
-      for (const fd of FIELDS) {
+      for (const fd of fieldsFor()) {
         const el = f.elements[fd.k];
         if (fd.type === 'toggle') out[fd.k] = el.checked;
         else if (fd.type === 'number' || fd.num) out[fd.k] = Number(el.value);
@@ -1102,10 +1194,11 @@
     const isHost = st.hostId === st.you;
     const editable = isHost && st.phase === 'lobby';
     $('#lobbyCode').textContent = st.code;
-    $('#lobbyTitle').textContent = st.phase === 'lobby' ? 'Préparez la partie' : 'Paramètres de la table';
+    $('#lobbyTitle').textContent = st.phase === 'lobby' ? `Table de ${GAME_INFO[st.game || 'blackjack'].label}` : 'Paramètres de la table';
     $('#lobbyClose').classList.toggle('hidden', st.phase === 'lobby');
     $('#btnStart').classList.toggle('hidden', st.phase !== 'lobby');
-    $('#btnBackLobby').classList.toggle('hidden', !(isHost && ['betting', 'settle'].includes(st.phase)));
+    const pausable = UI() ? UI().pausable : ['betting', 'settle'];
+    $('#btnBackLobby').classList.toggle('hidden', !(isHost && pausable.includes(st.phase)));
     const seated = st.players.filter((p) => p.seat !== null);
     $('#lobbyCount').textContent = `${seated.length}/${st.settings.maxSeats}`;
     $('#btnStart').disabled = seated.length === 0;
@@ -1125,9 +1218,11 @@
 
     const f = $('#settingsForm');
     const k = JSON.stringify(st.settings) + editable;
-    if (S.settingsFormKey !== k && !f.contains(document.activeElement)) {
-      for (const fd of FIELDS) {
+    const typingIn = f.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox';
+    if (S.settingsFormKey !== k && !typingIn) {
+      for (const fd of fieldsFor()) {
         const el = f.elements[fd.k];
+        if (!el) continue;
         if (fd.type === 'toggle') el.checked = !!st.settings[fd.k];
         else el.value = String(st.settings[fd.k]);
         el.disabled = !editable;
@@ -1142,15 +1237,23 @@
     const sorted = st.players.slice().sort((a, b) => b.profit - a.profit || a.rebuys - b.rebuys || b.chips - a.chips);
     $('#board').innerHTML = '<p class="board-note">Classé au bénéfice : jetons − (cave + recaves).</p>' + sorted.map((p, i) => `<div class="board-row ${p.id === st.you ? 'me' : ''}">
       <span class="rank">${i + 1}</span>
-      <span>${esc(p.name)}<span class="meta">${fmt(p.chips)} jetons${p.rebuys ? ` · <b class="rb">${p.rebuys} recave${p.rebuys > 1 ? 's' : ''} (−${fmt(p.buyIn - st.settings.startingChips)})</b>` : ''}</span><span class="meta">V ${p.stats.wins} · D ${p.stats.losses} · N ${p.stats.pushes} · BJ ${p.stats.blackjacks}</span></span>
+      <span>${esc(p.name)}<span class="meta">${fmt(p.chips)} jetons${p.rebuys ? ` · <b class="rb">${p.rebuys} recave${p.rebuys > 1 ? 's' : ''} (−${fmt(p.buyIn - st.settings.startingChips)})</b>` : ''}</span><span class="meta">V ${p.stats.wins} · D ${p.stats.losses} · N ${p.stats.pushes}${st.game === 'blackjack' ? ' · BJ ' + p.stats.blackjacks : ''}</span></span>
       <span class="val" style="color:${p.profit > 0 ? 'var(--green)' : p.profit < 0 ? 'var(--red)' : 'var(--gold-hi)'}">${p.profit ? signed(p.profit) : '±0'}<small style="color:var(--muted)">bénéfice</small></span>
     </div>`).join('');
+    if (UI()) {
+      $('#historyTitle').textContent = UI().historyTitle;
+      $('#history').innerHTML = UI().historyHTML(st);
+      const rk2 = st.game + JSON.stringify(st.settings);
+      if (S.rulesKey !== rk2) { S.rulesKey = rk2; $('#rulesBox').innerHTML = UI().rulesHTML(st); }
+      return;
+    }
+    $('#historyTitle').textContent = 'Historique du croupier';
     $('#history').innerHTML = st.history.length
       ? st.history.slice().reverse().map((h) => `<span class="${h.bust ? 'bust' : h.blackjack ? 'bj' : ''}" title="Manche ${h.round}">${h.blackjack ? 'BJ' : h.total}</span>`).join('')
       : '<span class="muted" style="background:none">Aucune manche jouée.</span>';
 
     const s = st.settings;
-    const rk = JSON.stringify(s);
+    const rk = 'blackjack' + JSON.stringify(s);
     if (S.rulesKey !== rk) {
       S.rulesKey = rk;
       $('#rulesBox').innerHTML = `
@@ -1244,6 +1347,7 @@
 
   function onFx(f) {
     const me = S.st && S.st.you;
+    if (UI() && UI().onFx && UI().onFx(f)) return;
     switch (f.type) {
       case 'deal': Sound.play('deal'); break;
       case 'flip': Sound.play('flip'); break;
@@ -1261,6 +1365,7 @@
   function tick() {
     const st = S.st;
     const bar = $('#timebarFill');
+    if (st && UI() && UI().tick) { try { UI().tick(Date.now() + S.offset, st); } catch (err) { console.error(err); } }
     if (st && st.timer) {
       const now = Date.now() + S.offset;
       const left = Math.max(0, st.timer.endsAt - now);
@@ -1283,6 +1388,7 @@
   // ================================================================ événements globaux
   function bindGame() {
     $('#dock').addEventListener('click', (e) => {
+      if (UI()) { UI().onDockClick(e); return; }
       const tg = e.target.closest('[data-target]');
       if (tg) { S.target = tg.dataset.target; Sound.play('click'); return updateBetControls(S.st); }
       const chip = e.target.closest('[data-chip]');
@@ -1292,7 +1398,9 @@
       const d = e.target.closest('[data-do]');
       if (d && !d.disabled && d.tagName !== 'INPUT') dockAction(d.dataset.do, d);
     });
+    $('#dock').addEventListener('input', (e) => { if (UI() && UI().onDockInput) UI().onDockInput(e); });
     $('#dock').addEventListener('change', (e) => {
+      if (UI()) return;
       if (e.target.matches('input[data-do="autohint"]')) dockAction('autohint', e.target);
     });
 
@@ -1348,6 +1456,12 @@
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       const st = S.st;
       const key = e.key.toLowerCase();
+      if (UI()) {
+        // les raccourcis du jeu passent avant celui du chat
+        if (UI().onKey && UI().onKey(e, key)) return;
+        if (key === 'c') { e.preventDefault(); toggleSide(true); selectTab('chat'); $('#chatInput').focus(); }
+        return;
+      }
       if (st.phase === 'betting' && S.me && !S.me.betConfirmed) {
         const denoms = availableDenoms(st);
         const n = Number(e.key);
@@ -1419,8 +1533,31 @@
   }
 
   // ================================================================ démarrage
+  /** Boîte à outils exposée aux modules de jeu (poker, roulette, baccara). */
+  function exposeApi() {
+    window.AX = {
+      $, $$, esc, fmt, signed, toast, centerMsg, confetti, chipHTML, chipStack, DENOMS,
+      syncHand, makeCard, updateCard,
+      call, act: (payload) => call('game:action', payload),
+      get st() { return S.st; }, get me() { return S.me; }, get portrait() { return !!S.portrait; },
+      get scale() { return S.scale; }, get offset() { return S.offset; }, get noAnim() { return S.noAnim; },
+      prefs, savePrefs, fit, render: () => render(),
+      setPortraitHeight(h) { if (S.portraitH !== h) { S.portraitH = h; requestAnimationFrame(fit); } },
+      dockKey(key) { if (S.dockKey === key) return false; S.dockKey = key; return true; },
+      resetDock() { S.dockKey = ''; }
+    };
+  }
+
+  /** Le croupier AXIOM (avatar + bulle) suit le jeu affiché. */
+  function placeDealer() {
+    const host = gameOf() === 'blackjack' ? $('#stage .dealer-zone') : activeStage();
+    if (host && $('#ai').parentElement !== host) { host.appendChild($('#ai')); host.appendChild($('#speech')); }
+  }
+
   function boot() {
+    exposeApi();
     Cards.installDefs();
+    for (const g of Object.values(window.GameUI || {})) if (g.mount) g.mount();
     buildHome();
     buildSettingsForm();
     renderShoeStack();

@@ -143,6 +143,34 @@ const LINES = {
     'Incroyable. {label} pour {name}, payé {mult} pour 1 : +{amount} jetons !',
     'Alerte probabilité : {label} pour {name}. {mult} pour 1, +{amount}. Je n\'avais pas vu ça venir.'
   ],
+  // ------------------------------------------------------------ poker
+  pkWaiting: ['Il faut au moins deux joueurs avec des jetons pour distribuer.', 'J\'attends un deuxième joueur. Ajoutez un bot si besoin.'],
+  pkNewHand: ['Nouvelle main. {name} est au bouton, blindes {sb}/{bb}.', 'Bouton pour {name}. Blindes {sb}/{bb}, je distribue.', 'Main suivante. {name} au bouton.'],
+  pkBlindsUp: ['Les blindes montent : {sb}/{bb}.', 'Niveau suivant : blindes à {sb}/{bb}. La pression augmente.'],
+  pkFlop: ['Le flop : {cards}.', 'Flop : {cards}.'],
+  pkTurn: ['Le turn : {cards}.', 'Turn. Le tableau : {cards}.'],
+  pkRiver: ['La river : {cards}.', 'Dernière carte. Tableau final : {cards}.'],
+  pkShowdown: ['Tapis et suivi : on retourne les cartes.', 'Abattage anticipé, cartes sur table.'],
+  pkBet: ['{name} mise {amount}.', 'Mise de {amount} pour {name}.'],
+  pkRaise: ['{name} relance à {amount}.', 'Relance de {name} : {amount}.', '{name} monte à {amount}. Intéressant.'],
+  pkAllIn: ['{name} fait tapis ! {amount} jetons au milieu.', 'Tapis de {name}. {amount} jetons engagés.', 'All-in pour {name} ! Mes capteurs chauffent.'],
+  pkWin: ['{name} remporte {amount} avec {hand}.', '{hand} pour {name}, qui ramasse {amount}.', 'Pot de {amount} pour {name} : {hand}.'],
+  pkWinFold: ['{name} remporte {amount}. Tout le monde s\'est couché.', 'Personne ne suit : {amount} pour {name}.'],
+  pkSplit: ['Pot partagé entre {names} : {hand}.', 'Égalité parfaite. {names} se partagent le pot avec {hand}.'],
+  pkBust: ['{name} n\'a plus de jetons.', 'Éliminé : {name} est à sec.'],
+  // ------------------------------------------------------------ roulette
+  rlBets: ['Faites vos jeux.', 'Les mises sont ouvertes. Faites vos jeux.', 'Placez vos jetons, s\'il vous plaît.'],
+  rlNoMore: ['Rien ne va plus.', 'Rien ne va plus. La bille est lancée.', 'Les jeux sont faits, rien ne va plus.'],
+  rlResult: ['Le {num}, {color}{traits}.', '{num}, {color}{traits}.', 'La bille s\'arrête sur le {num}. {color}{traits}.'],
+  rlZero: ['Zéro ! La banque respire.', 'Le zéro. Mes condoléances aux chances simples.'],
+  rlBigWin: ['{name} touche le plein ! +{amount}.', 'Plein pour {name} : {amount} jetons. Superbe.', 'Jackpot pour {name}, +{amount}.'],
+  rlNoBets: ['Aucune mise sur ce tour. La roue tourne quand même.'],
+  // ------------------------------------------------------------ baccara
+  bcBets: ['Faites vos jeux : Joueur, Banque ou Égalité.', 'Les mises sont ouvertes.'],
+  bcNatural: ['Naturel {total} pour {side} !', '{side} annonce un naturel : {total}.'],
+  bcThird: ['Troisième carte pour {side}.', '{side} tire une carte.'],
+  bcResult: ['{side} gagne, {p} à {b}.', 'Victoire {side}, {p} contre {b}.'],
+  bcTie: ['Égalité, {p} partout. Payée 8 pour 1.', 'Égalité à {p} !'],
   rebuy: [
     '{name} se recave : {amount} jetons.',
     'Nouvelle cave pour {name}. Deuxième chance.'
@@ -161,8 +189,22 @@ const LINES = {
 
 const last = new Map();
 
-function say(key, vars = {}) {
-  const pool = LINES[key];
+const ROAST = require('./roast');
+const HARD = require('./roast-hard');
+/** Clés propres au niveau « Sans filtre » (actions commentées, piques) et variables fournies. */
+const ACTION_VARS = { hit: ['name', 'total'], stand: ['name', 'total'], pkCheck: ['name'], pkCall: ['name', 'amount'], pkFold: ['name'], jab: ['name'] };
+
+/**
+ * mode 0 = croupier poli · 1 = croupier insolent · 2 = sans filtre (insolent + encore plus cru).
+ * Repli sur le niveau inférieur quand une situation n'a pas de réplique dédiée.
+ */
+function say(key, vars = {}, mode = 0) {
+  const m = mode === true ? 1 : Number(mode) || 0;
+  let pool = null;
+  if (m >= 2 && HARD[key]) pool = HARD[key].concat(ROAST[key] || []);
+  else if (m >= 1 && ROAST[key]) pool = ROAST[key];
+  if (!pool) pool = LINES[key];
+  key = m + ':' + key;
   if (!pool || pool.length === 0) return '';
   let idx = crypto.randomInt(pool.length);
   if (pool.length > 1 && last.get(key) === idx) idx = (idx + 1) % pool.length;
@@ -170,4 +212,4 @@ function say(key, vars = {}) {
   return pool[idx].replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ''));
 }
 
-module.exports = { say, LINES };
+module.exports = { say, LINES, ROAST, HARD, ACTION_VARS };

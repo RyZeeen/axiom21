@@ -1,10 +1,23 @@
-# ♠ AXIOM 21 — Blackjack multijoueur avec croupier IA
+# ♠ AXIOM 21 — Casino multijoueur avec croupier IA
 
-Blackjack en temps réel pour jouer entre amis : on crée une table, on partage un code à 5 caractères, et **AXIOM**, le croupier IA, distribue, commente et applique les règles.
+Casino en temps réel pour jouer entre amis : **Blackjack, Poker Texas Hold'em, Roulette européenne et Baccara**. On choisit le jeu, on crée une table, on partage un code à 5 caractères, et **AXIOM**, le croupier IA, distribue, commente et applique les règles.
 
 ![stack](https://img.shields.io/badge/Node-%E2%89%A518-3c873a) ![socket.io](https://img.shields.io/badge/Socket.IO-4-black)
 
-## Fonctionnalités
+## Les jeux
+
+| Jeu | Points forts |
+|---|---|
+| **Blackjack** | Doubler, séparer, abandon, assurance, side bets Paires parfaites et 21+3, conseil de stratégie de base |
+| **Poker Texas Hold'em No-Limit** | 2 à 10 joueurs, blindes (option montée des blindes), relance minimale, tapis incomplets, pots secondaires, abattage automatique, conseil AXIOM (équité calculée en direct) |
+| **Roulette européenne** | Roue animée, toutes les mises du tapis (plein, cheval, transversale, trio, carré, premiers quatre, sixain, douzaine, colonne, chances simples), annuler / rejouer / doubler, option « la partage », numéros chauds |
+| **Baccara (Punto Banco)** | Règle de la 3ᵉ carte automatique, Banque à 0,95:1, Égalité 8:1, Paires 11:1, tableau des coups |
+
+**Croupier insolent (option 18+)** : l'hôte peut cocher « Croupier insolent » dans le salon. AXIOM passe alors en mode chambrage grossier (185 répliques dans `src/roast.js`) : il se moque des mises, des bust et des bluffs, jamais de qui sont les joueurs. Désactivé par défaut. Un second niveau, **« Sans filtre »**, ajoute 110 répliques encore plus crues (`src/roast-hard.js`), commente chaque action (tirer, rester, checker, suivre, se coucher) et lance des piques au hasard toutes les 9 à 18 secondes.
+
+Toutes les tables partagent : codes d'invitation, bots IA, chat, classement au bénéfice réel (recaves déduites), reconnexion automatique, mobile.
+
+## Fonctionnalités (blackjack)
 
 - **Tables privées avec code** (`K7PQ2`) et lien d'invitation `?room=CODE`, jusqu'à 10 places + spectateurs ; la table se réorganise selon le nombre de joueurs présents
 - **Croupier IA AXIOM** : avatar animé, répliques contextuelles (blackjack, bust, séries, grosses mises…), voix de synthèse optionnelle
@@ -113,6 +126,11 @@ Facultatifs, misés en même temps que la main (bouton **Main / Paires / 21+3**,
 ```
 server.js            Express + Socket.IO : salles, sessions, limitation de débit
 src/room.js          Moteur de partie (machine à états : lobby → mises → distribution → assurance → jeu → croupier → règlement)
+src/base.js          Socle commun à toutes les tables (membres, hôte, bots, minuteries, recaves, état)
+src/games/           blackjack.js · poker.js · roulette.js · baccarat.js  (un moteur par jeu)
+public/js/pokereval.js     Évaluateur de mains 7 cartes + équité Monte-Carlo (serveur et navigateur)
+public/js/roulette-rules.js Types de mises et paiements de la roulette (serveur et navigateur)
+public/js/games/     Interfaces poker, roulette, baccara
 src/rules.js         Cartes, totaux, sabot (mélange Fisher–Yates avec crypto.randomInt), comptage Hi-Lo
 src/dealer.js        Personnalité et répliques d'AXIOM
 src/sidebets.js      Évaluation et table de paiement des side bets
@@ -135,6 +153,13 @@ npm test
 ```
 - `test/rules.test.js` : totaux, sabot, stratégie, évaluation des side bets, classement avec recaves, et 17 scénarios de manche avec sabot truqué (blackjack 3:2 / 6:5, assurance, séparation des 8 et des As, doubler, abandon, S17/H17, décimales…).
 - `test/e2e.test.js` : vrai serveur, 2 joueurs Socket.IO + 2 bots sur plusieurs manches, avec side bets aléatoires ; vérifie la conservation des jetons et le bénéfice affiché à chaque manche, l'absence de fuite de la carte cachée, la reprise de session, l'exclusion et le transfert d'hôte.
+
+Autres suites de tests :
+- `test/pokereval.test.js` : toutes les combinaisons, départages, équité (AA ≈ 85 %, 72o ≈ 34 %).
+- `test/poker.test.js` : paquet truqué (tête-à-tête, pots secondaires, pot partagé + jeton impair, tapis incomplet, confidentialité des cartes) + 60 mains de bots avec conservation des jetons.
+- `test/roulette.test.js` : les 157 mises possibles du tapis ont toutes une espérance de 36/37, mises invalides rejetées, paiements, limites.
+- `test/baccarat.test.js` : tableau de la 3ᵉ carte, paiements, et 200 000 coups simulés conformes aux fréquences théoriques (Banque 45,9 %, Joueur 44,6 %, Égalité 9,5 %).
+- `test/games.e2e.test.js` : poker, roulette et baccara joués en réseau, avec vérification qu'aucune carte fermée ne fuit.
 
 ## Personnaliser
 
