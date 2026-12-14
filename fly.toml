@@ -1,0 +1,24 @@
+# fly launch --copy-config --no-deploy   puis   fly deploy
+app = "axiom21"
+primary_region = "cdg"
+
+[build]
+
+[env]
+  PORT = "3000"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  # une seule machine : l'état des tables est en mémoire
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 500
+    hard_limit = 1000
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

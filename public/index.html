@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AXIOM 21 — Blackjack multijoueur</title>
+  <meta name="description" content="Blackjack multijoueur en temps réel avec un croupier IA. Créez une table, partagez le code, jouez entre amis." />
+  <meta name="theme-color" content="#06261c" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2306261c'/%3E%3Cpath fill='%23d9b45a' d='M50 14c5 10 30 23 30 39 0 10-7 16-16 16-6 0-10-3-12-7 0 6 3 11 9 15H39c6-4 9-9 9-15-2 4-6 7-12 7-9 0-16-6-16-16 0-16 25-29 30-39z'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- ============================== ACCUEIL ============================== -->
+  <section id="home" class="screen">
+    <div class="home-deco" id="homeDeco" aria-hidden="true"></div>
+    <div class="home-panel">
+      <div class="logo">
+        <div class="logo-mark">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><use href="#suit-S" x="12" y="10" width="76" height="76" fill="url(#g-gold)" /></svg>
+        </div>
+        <h1>AXIOM<span>21</span></h1>
+        <p class="tagline">Blackjack multijoueur <i>·</i> Croupier IA</p>
+      </div>
+
+      <label class="field">
+        <span>Votre pseudo</span>
+        <input id="nameInput" maxlength="16" autocomplete="nickname" placeholder="Ex. Korentin" />
+      </label>
+
+      <div class="field">
+        <span>Dos de cartes</span>
+        <div class="back-picker" id="backPicker"></div>
+      </div>
+
+      <div class="home-actions">
+        <button class="btn btn-gold btn-lg" id="btnCreate">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Créer une table
+        </button>
+        <div class="or"><span>ou</span></div>
+        <div class="join-row">
+          <input id="codeInput" class="code-input" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Code de la table" />
+          <button class="btn btn-ghost btn-lg" id="btnJoin">Rejoindre</button>
+        </div>
+      </div>
+      <p class="home-foot">Partagez le code à 5 caractères avec vos amis — jusqu'à 7 joueurs par table, bots IA inclus.</p>
+    </div>
+  </section>
+
+  <!-- ============================== JEU ============================== -->
+  <section id="game" class="screen hidden">
+    <header class="topbar">
+      <div class="brand"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#suit-S" x="10" y="10" width="80" height="80" fill="url(#g-gold)" /></svg><b>AXIOM</b><span>21</span></div>
+      <button class="code-chip" id="codeChip" title="Copier le lien d'invitation">
+        <small>TABLE</small><b id="codeText">-----</b>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+      </button>
+      <div class="top-info" id="topInfo"></div>
+      <div class="spacer"></div>
+      <div class="count-pill hidden" id="countPill" title="Comptage Hi-Lo (aide à l'entraînement)"></div>
+      <button class="icon-btn" id="btnSound" title="Son"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" /><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" /></svg></button>
+      <button class="icon-btn" id="btnVoice" title="Voix du croupier"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+      <button class="icon-btn" id="btnSettings" title="Paramètres de la table"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg></button>
+      <button class="icon-btn" id="btnPanel" title="Chat & infos"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg><i class="dot hidden" id="chatDot"></i></button>
+      <button class="icon-btn danger" id="btnLeave" title="Quitter la table"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></button>
+    </header>
+
+    <main class="game-main">
+      <div class="stage-wrap" id="stageWrap">
+        <div class="stage-sizer" id="stageSizer"></div>
+        <div class="stage" id="stage">
+          <div class="rail"><div class="felt"></div></div>
+          <svg class="felt-print" viewBox="0 0 1280 720" aria-hidden="true">
+            <defs>
+              <path id="arc1" d="M384 176 A290 290 0 0 0 896 176" />
+              <path id="arc2" d="M374 226 A325 325 0 0 0 906 226" />
+              <path id="arc3" d="M412 312 A355 355 0 0 0 868 312" />
+            </defs>
+            <text class="print-big"><textPath href="#arc1" startOffset="50%" text-anchor="middle" id="printBJ">BLACKJACK PAIE 3 POUR 2</textPath></text>
+            <text class="print-mid"><textPath href="#arc2" startOffset="50%" text-anchor="middle" id="printDealer">LE CROUPIER RESTE SUR TOUS LES 17</textPath></text>
+            <text class="print-small"><textPath href="#arc3" startOffset="50%" text-anchor="middle" id="printIns">— ASSURANCE PAIE 2 POUR 1 —</textPath></text>
+          </svg>
+
+          <div class="discard" id="discard"><div class="discard-tray"></div><span>DÉFAUSSE</span></div>
+
+          <div class="shoe" id="shoe" title="Sabot">
+            <div class="shoe-body">
+              <div class="shoe-cards" id="shoeCards"></div>
+              <div class="shoe-face"></div>
+            </div>
+            <div class="shoe-meter"><i id="shoeFill"></i><b id="shoeCut"></b></div>
+            <span id="shoeText">SABOT</span>
+          </div>
+
+          <div class="dealer-zone">
+            <div class="ai" id="ai">
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <defs>
+                  <radialGradient id="ai-halo"><stop offset="0" stop-color="#5ef2e6" stop-opacity=".55" /><stop offset="1" stop-color="#5ef2e6" stop-opacity="0" /></radialGradient>
+                  <linearGradient id="ai-head" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3550" /><stop offset="1" stop-color="#0e1424" /></linearGradient>
+                </defs>
+                <circle class="ai-halo" cx="60" cy="54" r="56" fill="url(#ai-halo)" />
+                <path d="M14 120 Q18 90 60 86 Q102 90 106 120 Z" fill="#0d121e" stroke="#d9b45a" stroke-width="1.5" />
+                <path d="M46 88 L60 112 L74 88 Z" fill="#f4efe4" />
+                <path d="M46 88 L40 120 M74 88 L80 120" stroke="#d9b45a" stroke-width="1.2" />
+                <path class="ai-bow" d="M49 96 L60 101 L71 96 L71 107 L60 102 L49 107 Z" fill="#b0122c" stroke="#5c0f20" stroke-width=".8" />
+                <circle cx="60" cy="101.5" r="2.6" fill="#7d0b1f" />
+                <line x1="60" y1="16" x2="60" y2="5" stroke="#5ef2e6" stroke-width="2" />
+                <circle class="ai-led" cx="60" cy="5" r="3.2" fill="#5ef2e6" />
+                <path d="M60 14 L93 31 L93 66 L60 84 L27 66 L27 31 Z" fill="url(#ai-head)" stroke="#5ef2e6" stroke-width="2" stroke-linejoin="round" />
+                <path d="M60 22 L85 35" stroke="#5ef2e6" stroke-opacity=".25" stroke-width="1.2" />
+                <rect x="35" y="38" width="50" height="17" rx="8.5" fill="#021216" stroke="#5ef2e6" stroke-opacity=".6" />
+                <g class="ai-eyes">
+                  <rect x="43" y="43" width="11" height="7" rx="3.5" fill="#5ef2e6" />
+                  <rect x="66" y="43" width="11" height="7" rx="3.5" fill="#5ef2e6" />
+                </g>
+                <rect class="ai-scan" x="36" y="39" width="48" height="2" fill="#5ef2e6" opacity=".35" />
+                <g class="ai-mouth" fill="#5ef2e6">
+                  <rect x="47" y="64" width="3" height="3" rx="1" /><rect x="52" y="63" width="3" height="5" rx="1" /><rect x="57" y="62" width="3" height="7" rx="1" />
+                  <rect x="62" y="62" width="3" height="7" rx="1" /><rect x="67" y="63" width="3" height="5" rx="1" /><rect x="72" y="64" width="3" height="3" rx="1" />
+                </g>
+              </svg>
+              <div class="ai-name">AXIOM <small>CROUPIER IA</small></div>
+            </div>
+            <div class="speech" id="speech"><p id="speechText">Initialisation…</p></div>
+            <div class="hand dealer-hand" id="dealerHand"></div>
+            <div class="total-badge hidden" id="dealerTotal"></div>
+          </div>
+
+          <div id="seats"></div>
+          <div class="center-msg" id="centerMsg"></div>
+        </div>
+      </div>
+
+      <aside class="side" id="side">
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="chat">Chat</button>
+          <button class="tab" data-tab="log">Croupier</button>
+          <button class="tab" data-tab="board">Classement</button>
+          <button class="tab" data-tab="rules">Règles</button>
+          <button class="tab close-side" id="closeSide" aria-label="Fermer">✕</button>
+        </nav>
+        <div class="tab-body active" data-body="chat">
+          <ol class="chat-list" id="chatList"></ol>
+          <form class="chat-form" id="chatForm" autocomplete="off">
+            <input id="chatInput" maxlength="240" placeholder="Écrire un message…" />
+            <button class="btn btn-gold btn-sm" type="submit">Envoyer</button>
+          </form>
+        </div>
+        <div class="tab-body" data-body="log"><ol class="log-list" id="logList"></ol></div>
+        <div class="tab-body" data-body="board"><div id="board"></div><h4 class="side-h">Historique du croupier</h4><div class="history" id="history"></div></div>
+        <div class="tab-body" data-body="rules"><div id="rulesBox" class="rules-box"></div></div>
+      </aside>
+    </main>
+
+    <footer class="dock" id="dock">
+      <div class="timebar"><i id="timebarFill"></i></div>
+      <div class="dock-left">
+        <div class="bank">
+          <small>VOS JETONS</small>
+          <b id="bankValue">0</b>
+          <em id="bankDelta"></em>
+        </div>
+      </div>
+      <div class="dock-center" id="dockCenter"></div>
+      <div class="dock-right" id="dockRight"></div>
+    </footer>
+
+    <!-- Salon / paramètres -->
+    <div class="modal hidden" id="lobby" role="dialog" aria-modal="true" aria-labelledby="lobbyTitle">
+      <div class="modal-card">
+        <button class="modal-x hidden" id="lobbyClose" aria-label="Fermer">✕</button>
+        <div class="lobby-head">
+          <div>
+            <small class="eyebrow">SALON DE LA TABLE</small>
+            <h2 id="lobbyTitle">Préparez la partie</h2>
+          </div>
+          <div class="big-code">
+            <small>CODE</small>
+            <b id="lobbyCode">-----</b>
+            <button class="btn btn-ghost btn-sm" id="copyLink">Copier le lien</button>
+          </div>
+        </div>
+        <div class="lobby-grid">
+          <div class="lobby-col">
+            <h3>Joueurs <span id="lobbyCount"></span></h3>
+            <ul class="lobby-players" id="lobbyPlayers"></ul>
+            <button class="btn btn-ghost btn-block host-only" id="btnAddBot">+ Ajouter un bot IA</button>
+          </div>
+          <div class="lobby-col">
+            <h3>Paramètres <span class="muted" id="settingsNote"></span></h3>
+            <form class="settings" id="settingsForm"></form>
+          </div>
+        </div>
+        <div class="lobby-foot">
+          <p class="muted" id="lobbyHint"></p>
+          <button class="btn btn-gold btn-lg host-only" id="btnStart">Lancer la partie</button>
+          <button class="btn btn-ghost host-only hidden" id="btnBackLobby">Revenir au salon</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <script src="config.js"></script>
+  <script>
+    // Charge le client Socket.IO depuis le serveur de jeu (même origine ou BJ_CONFIG.SERVER_URL)
+    (function () {
+      var base = (window.BJ_CONFIG && window.BJ_CONFIG.SERVER_URL || '').replace(/\/$/, '');
+      var s = document.createElement('script');
+      s.src = base + '/socket.io/socket.io.js';
+      s.onload = function () { window.__ioReady = true; document.dispatchEvent(new Event('io-ready')); };
+      s.onerror = function () { window.__ioFailed = true; document.dispatchEvent(new Event('io-ready')); };
+      document.head.appendChild(s);
+    })();
+  </script>
+  <script src="js/strategy.js"></script>
+  <script src="js/cards.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Déploiement en un clic sur Render (Blueprint) — plan gratuit
+services:
+  - type: web
+    name: axiom21
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
