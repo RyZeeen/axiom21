@@ -91,14 +91,17 @@ class BaseRoom {
 
   /** Commentaire d'action, uniquement en mode « Sans filtre », sans inonder la table. */
   sayAction(key, vars) {
-    if (!this.settings.roastHard || Date.now() - (this._lastSay || 0) < 1200) return;
+    // au plus un commentaire d'action toutes les ~5 s, et seulement si le croupier n'a rien dit depuis 3,5 s
+    if (!this.settings.roastHard || Date.now() - (this._lastSay || 0) < 3500 || Date.now() - (this._lastAction || 0) < 5000) return;
+    if (Math.random() < 0.35) return; // pas à chaque fois
+    this._lastAction = Date.now();
     this.say(key, vars);
   }
 
-  /** Piques au hasard toutes les 9 à 18 s en mode « Sans filtre ». */
+  /** Piques au hasard toutes les 20 à 35 s de silence en mode « Sans filtre ». */
   jabTick() {
     if (this.destroyed || !this.settings.roastHard || this.phase === 'lobby') return;
-    if (!this._nextJab) this._nextJab = 9000 + Math.random() * 9000;
+    if (!this._nextJab) this._nextJab = 20000 + Math.random() * 15000;
     if (Date.now() - (this._lastSay || 0) < this._nextJab) return;
     const pool = this.seated().filter((p) => !p.left);
     const humans = pool.filter((p) => !p.isBot);
@@ -106,7 +109,7 @@ class BaseRoom {
     const target = list[Math.floor(Math.random() * list.length)];
     if (!target) return;
     this.say('jab', { name: target.name });
-    this._nextJab = 9000 + Math.random() * 9000;
+    this._nextJab = 20000 + Math.random() * 15000;
   }
 
   // ---------------------------------------------------------------- membres

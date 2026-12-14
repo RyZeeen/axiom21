@@ -1315,34 +1315,74 @@
   }
   if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 
+  // ---- File d'attente des répliques : chaque phrase reste affichée le temps d'être lue.
+  // Priorité 2 = résultat important (jamais jeté), 1 = normal, 0 = commentaire/pique (jeté si embouteillage).
+  const SAY_HIGH = new Set(['dealerBJ', 'playerBJ', 'bust', 'dealerBust', 'tableWins', 'houseWins', 'mixed', 'streak', 'broke',
+    'sideWin', 'sideJackpot', 'pkWin', 'pkWinFold', 'pkSplit', 'pkAllIn', 'pkBust', 'rlResult', 'rlZero', 'rlBigWin', 'bcResult', 'bcTie', 'bcNatural']);
+  const SAY_LOW = new Set(['jab', 'hit', 'stand', 'pkCheck', 'pkCall', 'pkFold', 'betsOpen', 'noMoreBets', 'rlBets', 'rlNoMore', 'bcBets', 'bcThird',
+    'pkFlop', 'pkTurn', 'pkRiver', 'pkNewHand', 'pkBet', 'pkRaise', 'double', 'twentyOne', 'dealerStands', 'dealerReveal', 'noDealerBJ', 'timeout']);
+  const sayQueue = [];
+  let saying = null;
+
   function onSay(m) {
-    const ai = $('#ai');
-    const bubble = $('#speech');
-    $('#speechText').textContent = m.text;
-    bubble.classList.add('show');
-    ai.classList.add('talking');
-    clearTimeout(onSay.t1); clearTimeout(onSay.t2);
-    onSay.t1 = setTimeout(() => ai.classList.remove('talking'), Math.min(3200, 400 + m.text.length * 45));
-    onSay.t2 = setTimeout(() => bubble.classList.remove('show'), 4800);
-    ai.classList.remove('mood-happy', 'mood-alert');
-    if (['dealerBJ', 'houseWins', 'bust'].includes(m.key)) ai.classList.add('mood-alert');
-    else if (['playerBJ', 'tableWins', 'dealerBust', 'welcome', 'twentyOne'].includes(m.key)) ai.classList.add('mood-happy');
-    clearTimeout(onSay.t3);
-    onSay.t3 = setTimeout(() => ai.classList.remove('mood-happy', 'mood-alert'), 2600);
+    // le journal reçoit tout, immédiatement
     const time = new Date(m.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     addLine($('#logList'), `<time>${time}</time>${esc(m.text)}`);
     if (CHAT_KEYS.has(m.key)) addLine($('#chatList'), `<b>AXIOM</b>${esc(m.text)}`, 'from-ai');
+    m.prio = SAY_HIGH.has(m.key) ? 2 : SAY_LOW.has(m.key) ? 0 : 1;
+    sayQueue.push(m);
+    // embouteillage : on jette d'abord les piques, puis les répliques normales les plus anciennes
+    while (sayQueue.length > 2) {
+      let k = sayQueue.findIndex((x) => x.prio === 0);
+      if (k < 0) k = sayQueue.findIndex((x) => x.prio === 1);
+      if (k < 0) k = 0;
+      sayQueue.splice(k, 1);
+    }
+    // une réplique importante écourte une simple pique en cours
+    if (saying && saying.prio === 0 && m.prio === 2 && Date.now() - saying.at > 900) { clearTimeout(onSay.next); showNextSay(); return; }
+    if (!saying) showNextSay();
+  }
+
+  function showNextSay() {
+    const ai = $('#ai');
+    const bubble = $('#speech');
+    const m = sayQueue.shift();
+    if (!m) {
+      saying = null;
+      onSay.hide = setTimeout(() => bubble.classList.remove('show'), 1200);
+      ai.classList.remove('talking');
+      return;
+    }
+    clearTimeout(onSay.hide);
+    saying = { prio: m.prio, at: Date.now() };
+    $('#speechText').textContent = m.text;
+    bubble.classList.add('show');
+    ai.classList.add('talking');
+    clearTimeout(onSay.t1);
+    onSay.t1 = setTimeout(() => ai.classList.remove('talking'), Math.min(3200, 400 + m.text.length * 45));
+    ai.classList.remove('mood-happy', 'mood-alert');
+    if (['dealerBJ', 'houseWins', 'bust'].includes(m.key)) ai.classList.add('mood-alert');
+    else if (['playerBJ', 'tableWins', 'dealerBust', 'welcome', 'twentyOne'].includes(m.key)) ai.classList.add('mood-happy');
+    // temps de lecture : ~2 s + 55 ms par caractère, entre 2,4 et 5,5 s (plus court s'il reste du monde à afficher)
+    let ms = Math.max(2400, Math.min(5500, 2000 + m.text.length * 55));
+    if (sayQueue.length && m.prio < 2) ms = Math.max(2000, ms * 0.75);
+    let spoken = false;
     if (prefs.voice && 'speechSynthesis' in window) {
       try {
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(m.text);
         u.lang = 'fr-FR';
         if (frVoice) u.voice = frVoice;
-        u.rate = 1.08;
+        u.rate = 1.1;
         u.pitch = 0.8;
+        u.onend = () => { if (spoken) { clearTimeout(onSay.next); onSay.next = setTimeout(showNextSay, 250); } };
+        spoken = true;
         speechSynthesis.speak(u);
-      } catch (_) {}
+        ms = Math.max(ms, 9000); // la fin de la voix déclenche la suite (filet de sécurité à 9 s)
+      } catch (_) { spoken = false; }
     }
+    clearTimeout(onSay.next);
+    onSay.next = setTimeout(showNextSay, ms);
   }
 
   function onFx(f) {
