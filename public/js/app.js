@@ -655,6 +655,7 @@
         el.style.left = lp.x.toFixed(1) + 'px';
         el.style.top = lp.y.toFixed(1) + 'px';
         el.style.setProperty('--ss', S.portrait ? 1 : layout.scale);
+        el.style.transform = `scale(${S.portrait ? 1 : layout.scale})`; // en ligne : indépendant du cache CSS
         el.style.setProperty('--hx', (S.portrait ? 0 : lp.dx).toFixed(1) + 'px');
         el.style.setProperty('--hy', (S.portrait ? -132 : lp.dy).toFixed(1) + 'px');
         if (wasHidden) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('no-move')));
