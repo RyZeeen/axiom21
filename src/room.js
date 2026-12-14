@@ -8,11 +8,12 @@ const crypto = require('crypto');
 const { Shoe, handTotal, isNatural, hiLo, cardValue } = require('./rules');
 const dealer = require('./dealer');
 const strategy = require('../public/js/strategy');
+const { evalPerfectPairs, evalTwentyOnePlus3 } = require('./sidebets');
 
-const MAX_MEMBERS = 14; // joueurs assis + spectateurs
+const MAX_MEMBERS = 18; // joueurs assis + spectateurs
 const GRACE_MS = 2 * 60 * 1000; // délai de reconnexion
 const SPEEDS = { slow: 1.4, normal: 1, fast: 0.6 };
-const COLORS = ['#f5c542', '#4fd1c5', '#f56565', '#9f7aea', '#48bb78', '#ed8936', '#63b3ed', '#ed64a6', '#a0aec0'];
+const COLORS = ['#f5c542', '#4fd1c5', '#f56565', '#9f7aea', '#48bb78', '#ed8936', '#63b3ed', '#ed64a6', '#a0aec0', '#f6ad55', '#68d391'];
 const BOT_NAMES = ['Turing', 'Lovelace', 'Hopper', 'Babbage', 'Shannon', 'Hamilton', 'Knuth', 'Dijkstra', 'Ritchie', 'Torvalds'];
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -28,10 +29,13 @@ const DEFAULT_SETTINGS = Object.freeze({
   insurance: true,
   turnTime: 20,
   betTime: 15,
-  maxSeats: 7,
+  maxSeats: 10,
   allowRebuy: true,
   showCount: false,
-  dealerSpeed: 'normal'
+  dealerSpeed: 'normal',
+  sidePerfectPairs: true,
+  side21p3: true,
+  sideMax: 100
 });
 
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -58,12 +62,16 @@ function sanitizeSettings(input, base = DEFAULT_SETTINGS) {
     insurance: bool(i.insurance, base.insurance),
     turnTime: clampInt(i.turnTime, 5, 120, base.turnTime),
     betTime: clampInt(i.betTime, 5, 60, base.betTime),
-    maxSeats: clampInt(i.maxSeats, 1, 7, base.maxSeats),
+    maxSeats: clampInt(i.maxSeats, 1, 10, base.maxSeats),
     allowRebuy: bool(i.allowRebuy, base.allowRebuy),
     showCount: bool(i.showCount, base.showCount),
-    dealerSpeed: SPEEDS[i.dealerSpeed] ? i.dealerSpeed : base.dealerSpeed
+    dealerSpeed: SPEEDS[i.dealerSpeed] ? i.dealerSpeed : base.dealerSpeed,
+    sidePerfectPairs: bool(i.sidePerfectPairs, base.sidePerfectPairs),
+    side21p3: bool(i.side21p3, base.side21p3),
+    sideMax: clampInt(i.sideMax, 1, 10000000, base.sideMax)
   };
   if (s.maxBet < s.minBet) s.maxBet = s.minBet;
+  if (s.sideMax > s.maxBet) s.sideMax = s.maxBet;
   if (s.startingChips < s.minBet) s.startingChips = s.minBet;
   return s;
 }
@@ -145,6 +153,7 @@ class Room {
       seat: this.freeSeat(),
       color: COLORS[this.players.size % COLORS.length],
       chips: this.settings.startingChips,
+      buyIn: this.settings.startingChips, // total apporté : cave initiale + recaves
       bet: 0,
       betConfirmed: false,
       inRound: false,
@@ -152,6 +161,9 @@ class Room {
       insurance: 0,
       insuranceDecided: false,
       insuranceResult: null,
+      sides: { pp: 0, t3: 0 },
+      sideResults: null,
+      sidePayout: 0,
       wagered: 0,
       lastNet: null,
       rebuys: 0,
@@ -286,8 +298,13 @@ class Room {
           insurance: p.insurance,
           insuranceDecided: p.insuranceDecided,
           insuranceResult: p.insuranceResult,
+          sides: p.betConfirmed || p.inRound || p.id === viewerId ? p.sides : { pp: 0, t3: 0 },
+          sideResults: p.sideResults,
           lastNet: p.lastNet,
           rebuys: p.rebuys,
+          buyIn: p.buyIn,
+          // Bénéfice réel = jetons possédés (y compris ceux engagés sur la table) − total apporté
+          profit: r2(p.chips + this.committed(p) - p.buyIn),
           streak: p.streak,
           stats: p.stats,
           hands: p.hands.map((h) => {
@@ -308,6 +325,15 @@ class Room {
           })
         }))
     };
+  }
+
+  /** Jetons actuellement engagés sur la table pendant une manche (mises, side bets, assurance non réglés). */
+  committed(p) {
+    if (!p.inRound || this.phase === 'settle') return 0;
+    const hands = p.hands.reduce((a, h) => a + h.bet, 0);
+    const sides = p.sideResults ? 0 : p.sides.pp + p.sides.t3;
+    const ins = p.insuranceResult ? 0 : p.insurance;
+    return r2(hands + sides + ins);
   }
 
   actionsFor(p) {
@@ -401,6 +427,9 @@ class Room {
       p.hands = [];
       p.insurance = 0;
       p.lastNet = null;
+      p.sides = { pp: 0, t3: 0 };
+      p.sideResults = null;
+      p.sidePayout = 0;
     }
     this.purgeLeavers();
     this.say('lobby');
@@ -414,7 +443,7 @@ class Room {
     this.settings = sanitizeSettings(input, old);
     if (this.settings.decks !== old.decks) this.shoe = null;
     // Avant la première manche, la cave de départ s'applique à tout le monde
-    if (this.round === 0) for (const p of this.members) p.chips = this.settings.startingChips;
+    if (this.round === 0) for (const p of this.members) { p.chips = this.settings.startingChips; p.buyIn = this.settings.startingChips; }
     // Réassigner les places si le nombre de sièges a diminué
     if (this.settings.maxSeats !== old.maxSeats) {
       const seated = this.seated();
@@ -457,6 +486,9 @@ class Room {
       p.insurance = 0;
       p.insuranceDecided = false;
       p.insuranceResult = null;
+      p.sides = { pp: 0, t3: 0 };
+      p.sideResults = null;
+      p.sidePayout = 0;
       p.wagered = 0;
       p.lastNet = null;
     }
@@ -473,7 +505,8 @@ class Room {
     for (const p of this.seated()) {
       if (p.isBot) {
         if (p.chips < this.settings.minBet) {
-          p.chips = this.settings.startingChips;
+          p.chips = r2(p.chips + this.settings.startingChips);
+          p.buyIn = r2(p.buyIn + this.settings.startingChips);
           p.rebuys++;
         }
         this.scheduleBotBet(p, gen);
@@ -503,13 +536,18 @@ class Room {
       const mult = [1, 1, 2, 2, 3, 4, 5][crypto.randomInt(7)];
       let amount = Math.min(s.maxBet, bot.chips, s.minBet * mult);
       amount = Math.max(s.minBet, Math.floor(amount));
+      const side = Math.max(1, Math.min(s.sideMax, Math.floor(s.minBet / 2) || 1));
+      const sides = { pp: 0, t3: 0 };
+      if (s.sidePerfectPairs && crypto.randomInt(4) === 0) sides.pp = side;
+      if (s.side21p3 && crypto.randomInt(3) === 0) sides.t3 = side;
+      if (amount + sides.pp + sides.t3 > bot.chips) { sides.pp = 0; sides.t3 = 0; }
       try {
-        this.placeBet(bot, amount);
+        this.placeBet(bot, amount, sides);
       } catch (_) { /* ignoré */ }
     }, delay);
   }
 
-  placeBet(p, amount) {
+  placeBet(p, amount, sides) {
     if (this.phase !== 'betting') throw new Error('Les mises sont fermées.');
     if (p.seat === null) throw new Error('Asseyez-vous pour miser.');
     if (p.betConfirmed) throw new Error('Mise déjà validée.');
@@ -518,8 +556,10 @@ class Room {
     if (!Number.isFinite(a) || Math.round(a) !== a) throw new Error('Mise invalide.');
     if (a < s.minBet) throw new Error(`Mise minimale : ${s.minBet}.`);
     if (a > s.maxBet) throw new Error(`Mise maximale : ${s.maxBet}.`);
-    if (a > p.chips) throw new Error('Jetons insuffisants.');
+    const sd = this.validateSides(sides);
+    if (a + sd.pp + sd.t3 > p.chips) throw new Error('Jetons insuffisants.');
     p.bet = a;
+    p.sides = sd;
     p.betConfirmed = true;
     this.fx('chip', { playerId: p.id });
     if (a === s.maxBet && s.maxBet >= s.minBet * 5) this.say('maxBet', { name: p.name });
@@ -529,9 +569,24 @@ class Room {
     this.poke();
   }
 
+  validateSides(sides) {
+    const s = this.settings;
+    const out = { pp: 0, t3: 0 };
+    const src = sides && typeof sides === 'object' ? sides : {};
+    for (const [k, enabled, label] of [['pp', s.sidePerfectPairs, 'Paires parfaites'], ['t3', s.side21p3, '21+3']]) {
+      const v = src[k] === undefined || src[k] === null || src[k] === '' ? 0 : Number(src[k]);
+      if (!Number.isFinite(v) || Math.round(v) !== v || v < 0) throw new Error(`Side bet ${label} invalide.`);
+      if (v > 0 && !enabled) throw new Error(`Le side bet ${label} est désactivé sur cette table.`);
+      if (v > s.sideMax) throw new Error(`Side bet ${label} : maximum ${s.sideMax}.`);
+      out[k] = v;
+    }
+    return out;
+  }
+
   cancelBet(p) {
     if (this.phase !== 'betting') throw new Error('Les mises sont fermées.');
     if (!p.betConfirmed) throw new Error('Aucune mise à annuler.');
+    p.sides = { pp: 0, t3: 0 };
     p.bet = 0;
     p.betConfirmed = false;
     this.broadcast();
@@ -545,6 +600,7 @@ class Room {
   rebuy(p) {
     if (!this.canRebuy(p)) throw new Error('Recave impossible pour le moment.');
     p.chips = r2(p.chips + this.settings.startingChips);
+    p.buyIn = r2(p.buyIn + this.settings.startingChips);
     p.rebuys++;
     this.say('rebuy', { name: p.name, amount: this.settings.startingChips });
     this.fx('chip', { playerId: p.id });
@@ -565,8 +621,9 @@ class Room {
     this.round++;
     for (const p of this.members) {
       if (participants.includes(p)) {
-        p.chips = r2(p.chips - p.bet);
-        p.wagered = p.bet;
+        const sideTotal = p.sides.pp + p.sides.t3;
+        p.chips = r2(p.chips - p.bet - sideTotal);
+        p.wagered = r2(p.bet + sideTotal);
         p.hands = [newHand(p.bet)];
         p.inRound = true;
         p.stats.rounds++;
@@ -574,6 +631,7 @@ class Room {
         p.inRound = false;
         p.hands = [];
         p.bet = 0;
+        p.sides = { pp: 0, t3: 0 };
         p.betConfirmed = false;
       }
     }
@@ -639,6 +697,13 @@ class Room {
     }
 
     const up = this.dealer.cards[0];
+
+    // ---- Side bets (résolus sur la donne initiale, avant tout le reste)
+    if (this.resolveSideBets(order, up)) {
+      this.broadcast();
+      await this.sleep(D * 2.2);
+      if (!alive()) return;
+    }
 
     // ---- Assurance
     if (this.settings.insurance && up.rank === 'A') {
@@ -774,6 +839,39 @@ class Room {
     await this.sleep(D);
     if (!alive()) return;
     return this.settle(gen);
+  }
+
+  /** Résout Paires parfaites et 21+3. Les gains sont versés immédiatement. Renvoie true s'il y avait des side bets. */
+  resolveSideBets(order, up) {
+    let any = false;
+    for (const p of order) {
+      if (!p.sides.pp && !p.sides.t3) continue;
+      any = true;
+      const [a, b] = p.hands[0].cards;
+      const res = {};
+      let pay = 0;
+      if (p.sides.pp) {
+        const hit = evalPerfectPairs(a, b);
+        const win = hit ? r2(p.sides.pp * hit.mult) : 0;
+        res.pp = { stake: p.sides.pp, hit: hit ? hit.key : null, label: hit ? hit.label : null, mult: hit ? hit.mult : 0, win };
+        if (hit) pay += p.sides.pp + win;
+      }
+      if (p.sides.t3) {
+        const hit = evalTwentyOnePlus3([a, b, up]);
+        const win = hit ? r2(p.sides.t3 * hit.mult) : 0;
+        res.t3 = { stake: p.sides.t3, hit: hit ? hit.key : null, label: hit ? hit.label : null, mult: hit ? hit.mult : 0, win };
+        if (hit) pay += p.sides.t3 + win;
+      }
+      p.sideResults = res;
+      p.sidePayout = r2(pay);
+      p.chips = r2(p.chips + pay);
+      const best = [res.pp, res.t3].filter((x) => x && x.hit).sort((x, y) => y.mult - x.mult)[0];
+      if (best) {
+        this.say(best.mult >= 30 ? 'sideJackpot' : 'sideWin', { name: p.name, label: best.label, mult: best.mult, amount: best.win });
+        this.fx('side', { playerId: p.id, mult: best.mult });
+      }
+    }
+    return any;
   }
 
   dealerShouldHit() {
@@ -956,7 +1054,7 @@ class Room {
         }
       }
       p.chips = r2(p.chips + payout);
-      const net = r2(payout - p.wagered);
+      const net = r2(payout + p.sidePayout - p.wagered);
       p.lastNet = net;
       p.stats.net = r2(p.stats.net + net);
       if (net > p.stats.biggestWin) p.stats.biggestWin = net;

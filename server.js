@@ -177,7 +177,7 @@ io.on('connection', (socket) => {
   });
 
   on('seat:take', true, () => ctx.room.takeSeat(ctx.player));
-  on('bet:place', true, ({ amount }) => ctx.room.placeBet(ctx.player, amount));
+  on('bet:place', true, ({ amount, sides }) => ctx.room.placeBet(ctx.player, amount, sides));
   on('bet:cancel', true, () => ctx.room.cancelBet(ctx.player));
   on('action', true, ({ type }) => ctx.room.act(ctx.player, String(type)));
   on('insurance', true, ({ take }) => ctx.room.insurance(ctx.player, take === true));

@@ -134,6 +134,15 @@ const LINES = {
     '{name} n\'a plus de jetons.',
     'Plus de jetons pour {name}. La table vous attend pour une recave.'
   ],
+  sideWin: [
+    'Side bet gagnant pour {name} : {label}, payé {mult} pour 1 (+{amount}).',
+    '{label} pour {name} ! {mult} pour 1, ça fait +{amount}.',
+    '{name} touche {label} au side bet. Joli coup : +{amount}.'
+  ],
+  sideJackpot: [
+    'Incroyable. {label} pour {name}, payé {mult} pour 1 : +{amount} jetons !',
+    'Alerte probabilité : {label} pour {name}. {mult} pour 1, +{amount}. Je n\'avais pas vu ça venir.'
+  ],
   rebuy: [
     '{name} se recave : {amount} jetons.',
     'Nouvelle cave pour {name}. Deuxième chance.'

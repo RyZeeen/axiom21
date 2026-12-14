@@ -1,6 +1,6 @@
 {
   "name": "axiom21-blackjack",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Blackjack multijoueur temps réel avec croupier IA — salles à code, bots, stratégie de base.",
   "main": "server.js",
   "scripts": {

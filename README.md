@@ -6,9 +6,11 @@ Blackjack en temps réel pour jouer entre amis : on crée une table, on partage 
 
 ## Fonctionnalités
 
-- **Tables privées avec code** (`K7PQ2`) et lien d'invitation `?room=CODE`, jusqu'à 7 places + spectateurs
+- **Tables privées avec code** (`K7PQ2`) et lien d'invitation `?room=CODE`, jusqu'à 10 places + spectateurs ; la table se réorganise selon le nombre de joueurs présents
 - **Croupier IA AXIOM** : avatar animé, répliques contextuelles (blackjack, bust, séries, grosses mises…), voix de synthèse optionnelle
-- **Bots IA** qui jouent la stratégie de base pour remplir la table
+- **Side bets** (paris annexes) activables par l'hôte : **Paires parfaites** (jusqu'à 25:1) et **21+3** (jusqu'à 100:1)
+- **Classement au bénéfice réel** : jetons − (cave + recaves), pour qu'une recave ne fasse pas grimper au classement
+- **Bots IA** qui jouent la stratégie de base pour remplir la table (et tentent parfois un side bet)
 - **Conseil AXIOM** : bouton (ou mode auto) qui donne l'action optimale et l'explique
 - Règles complètes : doubler, séparer (jusqu'à 4 mains, As séparés = 1 carte), abandon tardif, assurance, vérification du blackjack du croupier, S17/H17, 3:2 ou 6:5
 - **Paramètres de table** réglables par l'hôte : nombre de jeux, mises min/max, cave, chronos, places, recave, vitesse, comptage Hi-Lo visible (mode entraînement)
@@ -88,6 +90,24 @@ Vercel propose désormais les WebSockets (bêta), mais les connexions sont coup�
 | `O` / `N` | Assurance oui / non |
 | `C` | Ouvrir le chat |
 
+## Side bets
+
+Facultatifs, misés en même temps que la main (bouton **Main / Paires / 21+3**, touche `T`, ou clic sur les petits cercles de votre place). Ils sont résolus dès la donne initiale, même si le croupier a blackjack. Gain = mise × multiplicateur, plus la mise rendue.
+
+| Paires parfaites (vos 2 premières cartes) | Paie |
+|---|---|
+| Paire parfaite (même rang, même enseigne) | 25:1 |
+| Paire de couleur (même couleur, enseigne différente) | 12:1 |
+| Paire mixte (une rouge, une noire) | 6:1 |
+
+| 21+3 (vos 2 cartes + carte visible du croupier) | Paie |
+|---|---|
+| Brelan assorti | 100:1 |
+| Quinte flush | 40:1 |
+| Brelan | 30:1 |
+| Suite (As haut ou bas, pas de K-A-2) | 10:1 |
+| Couleur | 5:1 |
+
 ## Architecture
 
 ```
@@ -95,6 +115,7 @@ server.js            Express + Socket.IO : salles, sessions, limitation de débi
 src/room.js          Moteur de partie (machine à états : lobby → mises → distribution → assurance → jeu → croupier → règlement)
 src/rules.js         Cartes, totaux, sabot (mélange Fisher–Yates avec crypto.randomInt), comptage Hi-Lo
 src/dealer.js        Personnalité et répliques d'AXIOM
+src/sidebets.js      Évaluation et table de paiement des side bets
 public/js/strategy.js  Stratégie de base, partagée par les bots (serveur) et le bouton Conseil (client)
 public/js/cards.js   Rendu SVG des cartes et des dos
 public/js/app.js     Client : rendu de la table, animations, dock d'actions, salon
@@ -112,8 +133,8 @@ public/js/sound.js   Sons WebAudio
 ```bash
 npm test
 ```
-- `test/rules.test.js` : totaux, sabot, stratégie, et 15 scénarios de manche avec sabot truqué (blackjack 3:2 / 6:5, assurance, séparation des 8 et des As, doubler, abandon, S17/H17, décimales…).
-- `test/e2e.test.js` : vrai serveur, 2 joueurs Socket.IO + 2 bots sur plusieurs manches ; vérifie la conservation des jetons à chaque manche, l'absence de fuite de la carte cachée, la reprise de session, l'exclusion et le transfert d'hôte.
+- `test/rules.test.js` : totaux, sabot, stratégie, évaluation des side bets, classement avec recaves, et 17 scénarios de manche avec sabot truqué (blackjack 3:2 / 6:5, assurance, séparation des 8 et des As, doubler, abandon, S17/H17, décimales…).
+- `test/e2e.test.js` : vrai serveur, 2 joueurs Socket.IO + 2 bots sur plusieurs manches, avec side bets aléatoires ; vérifie la conservation des jetons et le bénéfice affiché à chaque manche, l'absence de fuite de la carte cachée, la reprise de session, l'exclusion et le transfert d'hôte.
 
 ## Personnaliser
 

@@ -4,6 +4,7 @@ const assert = require('assert');
 const { handTotal, isNatural, Shoe } = require('../src/rules');
 const { Room } = require('../src/room');
 const strategy = require('../public/js/strategy');
+const { evalPerfectPairs, evalTwentyOnePlus3 } = require('../src/sidebets');
 
 const C = (...ranks) => ranks.map((r) => ({ rank: r, suit: 'S' }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +53,27 @@ assert.strictEqual(adv(['9', '9'], '7'), 'stand');
 assert.strictEqual(adv(['5', '5'], '6'), 'double');
 console.log('✓ totaux, sabot, stratégie');
 
+// ---------- side bets
+const k = (r, su) => ({ rank: r, suit: su });
+const pp = (a, b) => { const x = evalPerfectPairs(a, b); return x ? x.key + ':' + x.mult : null; };
+assert.strictEqual(pp(k('K', 'S'), k('K', 'S')), 'perfect:25');
+assert.strictEqual(pp(k('7', 'H'), k('7', 'D')), 'colored:12');
+assert.strictEqual(pp(k('7', 'S'), k('7', 'C')), 'colored:12');
+assert.strictEqual(pp(k('Q', 'H'), k('Q', 'C')), 'mixed:6');
+assert.strictEqual(pp(k('K', 'H'), k('Q', 'H')), null, 'K-Q n\'est pas une paire');
+const t3 = (...c) => { const x = evalTwentyOnePlus3(c); return x ? x.key + ':' + x.mult : null; };
+assert.strictEqual(t3(k('9', 'D'), k('9', 'D'), k('9', 'D')), 'suitedTrips:100');
+assert.strictEqual(t3(k('5', 'C'), k('6', 'C'), k('7', 'C')), 'straightFlush:40');
+assert.strictEqual(t3(k('Q', 'S'), k('K', 'S'), k('A', 'S')), 'straightFlush:40');
+assert.strictEqual(t3(k('9', 'D'), k('9', 'S'), k('9', 'H')), 'trips:30');
+assert.strictEqual(t3(k('A', 'H'), k('2', 'S'), k('3', 'C')), 'straight:10');
+assert.strictEqual(t3(k('10', 'H'), k('J', 'S'), k('Q', 'C')), 'straight:10');
+assert.strictEqual(t3(k('K', 'H'), k('A', 'S'), k('2', 'C')), null, 'K-A-2 n\'est pas une suite');
+assert.strictEqual(t3(k('2', 'H'), k('9', 'H'), k('K', 'H')), 'flush:5');
+assert.strictEqual(t3(k('2', 'H'), k('9', 'S'), k('K', 'H')), null);
+assert.strictEqual(t3(k('2', 'H'), k('9', 'S'), { hidden: true }), null);
+console.log('✓ side bets : évaluation des mains');
+
 // ---------- scénarios de manche
 const fakeIo = { to: () => ({ emit() {} }) };
 
@@ -59,7 +81,7 @@ const fakeIo = { to: () => ({ emit() {} }) };
  * deal : ordre de distribution = J1c1, Croupier visible, J1c2, Croupier cachée, puis cartes suivantes.
  * play : fonction async (room, player) qui joue le tour.
  */
-async function scenario(name, { settings = {}, deal, bet = 100, play, insurance, expect }) {
+async function scenario(name, { settings = {}, deal, bet = 100, sides, play, insurance, expect }) {
   const room = new Room({ code: 'TEST1', io: fakeIo, settings: { betTime: 30, turnTime: 30, dealerSpeed: 'fast', ...settings } });
   room.sleep = () => Promise.resolve();
   const p = room.addPlayer({ name: 'Alice', socketId: 's1' });
@@ -71,7 +93,7 @@ async function scenario(name, { settings = {}, deal, bet = 100, play, insurance,
   room.shoe.pos = 0;
   room.shoe.cut = 10000;
   const before = p.chips;
-  room.placeBet(p, bet);
+  room.placeBet(p, bet, sides);
   if (insurance !== undefined) {
     await until(() => room.phase === 'insurance');
     room.insurance(p, insurance);
@@ -215,6 +237,32 @@ async function act(room, p, type) {
     expect: (p) => { assert.strictEqual(p.lastNet, 37.5); }
   });
 
+  await scenario('side bets : paire parfaite 25:1 + couleur 5:1, main perdue', {
+    deal: ['8', '9', '8', '7'],
+    sides: { pp: 10, t3: 10 },
+    play: (r, p) => act(r, p, 'stand'),
+    expect: (p) => {
+      assert.strictEqual(p.sideResults.pp.hit, 'perfect');
+      assert.strictEqual(p.sideResults.pp.win, 250);
+      assert.strictEqual(p.sideResults.t3.hit, 'flush');
+      assert.strictEqual(p.sideResults.t3.win, 50);
+      assert.strictEqual(p.hands[0].result, 'lose');
+      assert.strictEqual(p.lastNet, 200); // +250 +50 -100
+    }
+  });
+
+  await scenario('side bets payés même si le croupier a blackjack', {
+    deal: ['10', 'A', '4', 'K'],
+    sides: { pp: 20, t3: 15 },
+    insurance: false,
+    expect: (p) => {
+      assert.strictEqual(p.sideResults.pp.hit, null);
+      assert.strictEqual(p.sideResults.t3.hit, 'flush'); // 10♠ 4♠ A♠
+      assert.strictEqual(p.hands[0].result, 'lose');
+      assert.strictEqual(p.lastNet, -45); // -100 -20 +75
+    }
+  });
+
   // validations
   const room = new Room({ code: 'TEST2', io: fakeIo, settings: { minBet: 10, maxBet: 500 } });
   const p = room.addPlayer({ name: 'Bob', socketId: 's' });
@@ -224,6 +272,20 @@ async function act(room, p, type) {
   assert.throws(() => room.placeBet(p, 12.5), /invalide/);
   assert.throws(() => room.placeBet(p, 'abc'), /invalide/);
   assert.throws(() => room.act(p, 'hit'), /pas votre tour/);
+  assert.throws(() => room.placeBet(p, 10, { pp: 101 }), /maximum/);
+  assert.throws(() => room.placeBet(p, 10, { t3: -5 }), /invalide/);
+  p.chips = 500;
+  assert.throws(() => room.placeBet(p, 490, { pp: 20 }), /insuffisants/);
+  // classement : bénéfice = jetons − (cave + recaves)
+  p.chips = 3;
+  room.rebuy(p);
+  const me = room.stateFor(p.id).players.find((x) => x.id === p.id);
+  assert.strictEqual(me.chips, 1003);
+  assert.strictEqual(me.buyIn, 2000);
+  assert.strictEqual(me.profit, -997);
+  assert.strictEqual(me.rebuys, 1);
+  room.settings.side21p3 = false;
+  assert.throws(() => room.placeBet(p, 10, { t3: 5 }), /désactivé/);
   room.destroy();
   console.log('✓ validations');
   console.log('\nTous les tests de règles passent.');

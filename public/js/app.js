@@ -28,6 +28,10 @@
     offset: 0,
     scale: 1,
     draft: 0,
+    side: { pp: 0, t3: 0 },
+    target: 'main',
+    last: { main: 0, pp: 0, t3: 0 },
+    sideShownRound: -1,
     lastBet: 0,
     hint: null,
     showHint: false,
@@ -321,11 +325,16 @@
     const phaseChanged = !prev || prev.phase !== st.phase;
     if (phaseChanged && st.phase === 'betting') {
       S.draft = 0;
+      S.side = { pp: 0, t3: 0 };
       S.showHint = false;
       if (prev && prev.phase !== 'lobby') { /* nouvelle manche */ }
       if (S.me && S.me.seat !== null && !S.noAnim) centerMsg('FAITES VOS JEUX', S.me.chips >= st.settings.minBet ? `Mise ${fmt(st.settings.minBet)} – ${fmt(st.settings.maxBet)}` : '');
     }
     if (phaseChanged && st.phase === 'settle' && !S.noAnim) celebrate(st);
+    if (S.me && S.me.sideResults && S.sideShownRound !== st.round) {
+      S.sideShownRound = st.round;
+      if (!S.noAnim) celebrateSide(S.me.sideResults);
+    }
     const myTurnNow = isMyTurn(st);
     const myTurnBefore = prev ? isMyTurn(prev) : false;
     if (myTurnNow && (!myTurnBefore || prev.turn.hand !== st.turn.hand)) {
@@ -341,6 +350,32 @@
 
     render();
     S.noAnim = false;
+  }
+
+  function celebrateSide(res) {
+    const best = [res.pp, res.t3].filter((x) => x && x.hit).sort((a, b) => b.mult - a.mult)[0];
+    if (!best) return;
+    const total = (res.pp && res.pp.hit ? res.pp.win : 0) + (res.t3 && res.t3.hit ? res.t3.win : 0);
+    centerMsg(best.label.toUpperCase(), `Side bet ${best.mult} pour 1 · +${fmt(total)}`, 'pos');
+    Sound.play(best.mult >= 12 ? 'blackjack' : 'win');
+    confetti(best.mult >= 25 ? 240 : best.mult >= 10 ? 150 : 80);
+  }
+
+  // ---------------------------------------------------------------- brouillon de mise (main + side bets)
+  const TARGETS = ['main', 'pp', 't3'];
+  const sideOn = (st, k) => (k === 'pp' ? st.settings.sidePerfectPairs : k === 't3' ? st.settings.side21p3 : true);
+  const getDraft = (k) => (k === 'main' ? S.draft : S.side[k]);
+  const setDraft = (k, v) => { if (k === 'main') S.draft = v; else S.side[k] = v; };
+  const draftTotal = () => S.draft + S.side.pp + S.side.t3;
+  function limitFor(st, k) {
+    const chips = Math.floor(S.me ? S.me.chips : 0);
+    const others = draftTotal() - getDraft(k);
+    const cap = k === 'main' ? st.settings.maxBet : st.settings.sideMax;
+    return Math.max(0, Math.min(cap, chips - others));
+  }
+  function fixTarget(st) {
+    if (!sideOn(st, S.target)) S.target = 'main';
+    for (const k of ['pp', 't3']) if (!sideOn(st, k)) S.side[k] = 0;
   }
 
   function isMyTurn(st) {
@@ -458,7 +493,8 @@
     if (S.noAnim) return;
     const shoe = $('#shoe').getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    const k = S.scale || 1;
+    const seat = el.closest('.seat');
+    const k = (S.scale || 1) * (seat ? Number(seat.style.getPropertyValue('--ss')) || 1 : 1);
     const dx = (shoe.left + shoe.width * 0.3 - (r.left + r.width / 2)) / k;
     const dy = (shoe.top + shoe.height * 0.35 - (r.top + r.height / 2)) / k;
     el.style.setProperty('--dx', dx.toFixed(0) + 'px');
@@ -498,8 +534,10 @@
     const ty = (dr.top + dr.height / 2 - sr.top) / k;
     stale.forEach((el, i) => {
       const r = el.getBoundingClientRect();
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
+      const seat = el.closest('.seat');
+      const ssk = seat ? Number(seat.style.getPropertyValue('--ss')) || 1 : 1;
+      const w = el.offsetWidth * ssk;
+      const h = el.offsetHeight * ssk;
       const x = (r.left + r.width / 2 - sr.left) / k;
       const y = (r.top + r.height / 2 - sr.top) / k;
       Object.assign(el.style, { position: 'absolute', left: (x - w / 2) + 'px', top: (y - h / 2) + 'px', width: w + 'px', height: h + 'px', margin: '0', zIndex: 7 });
@@ -535,15 +573,27 @@
   }
 
   // ---------------------------------------------------------------- places
-  /** Place i sur n : le cercle de mise suit l'arc de la table, les cartes sont posées devant, vers le croupier. */
-  function seatPos(i, n) {
-    const span = Math.min(130, 24 * (n - 1));
-    const ang = n === 1 ? 90 : 90 - span / 2 + (span * i) / (n - 1);
-    const rad = (ang * Math.PI) / 180;
-    return {
-      x: 640 + 500 * Math.cos(rad), y: 150 + 420 * Math.sin(rad),
-      hx: 640 + 382 * Math.cos(rad), hy: 150 + 292 * Math.sin(rad)
-    };
+  /**
+   * Disposition paysage : seules les places OCCUPÉES sont dessinées, réparties sur l'arc de la table.
+   * Peu de joueurs → places groupées au centre et plus grandes ; 8 à 10 joueurs → arc complet, places compactes.
+   * Les cartes sont posées devant le cercle de mise, vers le croupier.
+   */
+  function landscapeLayout(st) {
+    const occ = st.players.filter((p) => p.seat !== null).map((p) => p.seat).sort((a, b) => a - b);
+    const k = occ.length;
+    const ss = k <= 3 ? 1.12 : k <= 5 ? 1.05 : k <= 7 ? 1 : k === 8 ? 0.9 : k === 9 ? 0.84 : 0.8;
+    const span = k <= 1 ? 0 : Math.min(150, 28 * (k - 1));
+    const pos = {};
+    occ.forEach((seat, idx) => {
+      const ang = k <= 1 ? 90 : 90 - span / 2 + (span * idx) / (k - 1);
+      const rad = (ang * Math.PI) / 180;
+      const x = 640 + 500 * Math.cos(rad);
+      const y = 150 + 420 * Math.sin(rad);
+      const hx = 640 + 382 * Math.cos(rad);
+      const hy = 150 + 292 * Math.sin(rad);
+      pos[seat] = { x, y, dx: (hx - x) / ss, dy: (hy - y) / ss };
+    });
+    return { pos, scale: ss, compact: k >= 8 };
   }
 
   function chipStack(amount) {
@@ -564,18 +614,21 @@
     const box = $('#seats');
     box.innerHTML = '';
     for (let i = 0; i < n; i++) {
-      const { x, y, hx, hy } = seatPos(i, n);
       const el = document.createElement('div');
       el.className = 'seat';
       el.dataset.seat = i;
-      el.style.left = x.toFixed(0) + 'px';
-      el.style.top = y.toFixed(0) + 'px';
-      el.style.setProperty('--hx', (hx - x).toFixed(0) + 'px');
-      el.style.setProperty('--hy', (hy - y).toFixed(0) + 'px');
-      el.innerHTML = `<div class="hands"></div><div class="bet-spot"><div class="stack"></div></div><div class="bet-amt hidden"></div><div class="ins-chip hidden"></div><div class="plate"></div>`;
+      el.style.display = 'none';
+      el.innerHTML = `<div class="hands"></div><div class="bet-spot"><div class="stack"></div></div><div class="side-spot pp" data-side="pp"><div class="mini-stack"></div><em>PAIRES</em><span class="side-res"></span></div><div class="side-spot t3" data-side="t3"><div class="mini-stack"></div><em>21+3</em><span class="side-res"></span></div><div class="bet-amt hidden"></div><div class="ins-chip hidden"></div><div class="plate"></div>`;
       el.querySelector('.plate').addEventListener('click', () => {
         if (el.classList.contains('can-sit')) call('seat:take');
       });
+      el.querySelectorAll('.side-spot, .bet-spot').forEach((spot) => spot.addEventListener('click', () => {
+        if (!el.classList.contains('me') || !S.st || S.st.phase !== 'betting' || !S.me || S.me.betConfirmed) return;
+        S.target = spot.dataset.side || 'main';
+        fixTarget(S.st);
+        Sound.play('click');
+        render();
+      }));
       box.appendChild(el);
     }
     S.seatCount = n;
@@ -585,24 +638,27 @@
     const n = st.settings.maxSeats;
     if (S.seatCount !== n) buildSeats(n);
     const meSpectator = S.me && S.me.seat === null;
-    let layout = null;
+    let layout;
     if (S.portrait) {
       layout = portraitLayout(st);
       if (layout.H !== S.portraitH) { S.portraitH = layout.H; requestAnimationFrame(fit); }
-    }
+    } else layout = landscapeLayout(st);
+    $('#seats').classList.toggle('compact', !!layout.compact);
     for (let i = 0; i < n; i++) {
       const el = $(`#seats .seat[data-seat="${i}"]`);
       const p = st.players.find((x) => x.seat === i);
-      if (layout) {
-        const lp = layout.pos[i];
-        el.style.display = lp ? '' : 'none';
-        if (lp) {
-          el.style.left = lp.x + 'px';
-          el.style.top = lp.y + 'px';
-          el.style.setProperty('--hx', '0px');
-          el.style.setProperty('--hy', '-132px');
-        }
-      } else el.style.display = '';
+      const lp = layout.pos[i];
+      const wasHidden = el.style.display === 'none';
+      el.style.display = lp ? '' : 'none';
+      if (lp) {
+        if (wasHidden) el.classList.add('no-move'); // pas de glissement à l'apparition
+        el.style.left = lp.x.toFixed(1) + 'px';
+        el.style.top = lp.y.toFixed(1) + 'px';
+        el.style.setProperty('--ss', S.portrait ? 1 : layout.scale);
+        el.style.setProperty('--hx', (S.portrait ? 0 : lp.dx).toFixed(1) + 'px');
+        el.style.setProperty('--hy', (S.portrait ? -132 : lp.dy).toFixed(1) + 'px');
+        if (wasHidden) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('no-move')));
+      }
       const isMe = p && p.id === st.you;
       const turn = p && st.turn && st.turn.playerId === p.id && st.phase === 'playing';
       el.classList.toggle('empty', !p);
@@ -651,6 +707,46 @@
       amt.classList.toggle('hidden', !amount);
       amt.classList.toggle('pending', pending);
       amt.textContent = amount ? fmt(amount) : '';
+      // side bets
+      for (const k of ['pp', 't3']) {
+        const spot = el.querySelector('.side-spot.' + k);
+        const on = sideOn(st, k) && !!p;
+        spot.style.display = on ? '' : 'none';
+        if (!on) continue;
+        let sAmt = 0;
+        let sPending = false;
+        if (p && (p.betConfirmed || p.inRound)) sAmt = p.sides[k];
+        else if (isMe && st.phase === 'betting' && S.side[k] > 0) { sAmt = S.side[k]; sPending = true; }
+        const res = p && p.sideResults && p.sideResults[k];
+        const ms = spot.querySelector('.mini-stack');
+        const mk = sAmt + '|' + sPending;
+        if (ms.dataset.k !== mk) {
+          ms.innerHTML = chipStack(sAmt).slice(-4).map((v, j) => chipHTML(v, `style="top:${-j * 3}px"`)).join('');
+          ms.dataset.k = mk;
+        }
+        spot.classList.toggle('has', sAmt > 0);
+        spot.classList.toggle('pending', sPending);
+        spot.classList.toggle('target', !!(isMe && st.phase === 'betting' && !p.betConfirmed && S.target === k));
+        spot.classList.toggle('won', !!(res && res.hit));
+        spot.classList.toggle('lost', !!(res && !res.hit));
+        const sr = spot.querySelector('.side-res');
+        sr.textContent = res ? (res.hit ? '+' + fmt(res.win) : '✕') : sAmt ? fmt(sAmt) : '';
+        spot.title = res && res.hit ? `${res.label} — ${res.mult} pour 1` : k === 'pp' ? 'Paires parfaites' : '21+3';
+      }
+      el.querySelector('.bet-spot').classList.toggle('target', !!(isMe && st.phase === 'betting' && !p.betConfirmed && S.target === 'main' && (st.settings.sidePerfectPairs || st.settings.side21p3)));
+      if (p && p.sideResults && el.dataset.sideRound !== String(st.round) && !S.noAnim) {
+        el.dataset.sideRound = String(st.round);
+        const hits = [p.sideResults.pp, p.sideResults.t3].filter((x) => x && x.hit);
+        hits.forEach((h, j) => {
+          const pop = document.createElement('div');
+          pop.className = 'net-pop pos side-pop';
+          pop.style.animationDelay = j * 0.5 + 's';
+          pop.textContent = `${h.label} +${fmt(h.win)}`;
+          el.appendChild(pop);
+          setTimeout(() => pop.remove(), 3200 + j * 500);
+        });
+      }
+
       const ins = el.querySelector('.ins-chip');
       ins.classList.toggle('hidden', !(p && p.insurance));
       if (p && p.insurance) ins.textContent = `ASSUR. ${fmt(p.insurance)}${p.insuranceResult === 'won' ? ' ✓' : p.insuranceResult === 'lost' ? ' ✕' : ''}`;
@@ -738,24 +834,25 @@
     const bankV = $('#bankValue');
     const delta = $('#bankDelta');
     if (me) {
-      const shown = st.phase === 'betting' && !me.betConfirmed ? me.chips - S.draft : me.chips;
+      if (st.phase === 'betting') fixTarget(st);
+      const shown = st.phase === 'betting' && !me.betConfirmed ? me.chips - draftTotal() : me.chips;
       bankV.textContent = fmt(shown);
       if (st.phase === 'settle' && me.inRound && me.lastNet != null) {
         delta.textContent = me.lastNet === 0 ? '± 0' : signed(me.lastNet);
         delta.className = me.lastNet > 0 ? 'pos' : me.lastNet < 0 ? 'neg' : '';
-      } else if (st.phase === 'betting' && !me.betConfirmed && S.draft > 0) {
-        delta.textContent = `mise ${fmt(S.draft)}`;
+      } else if (st.phase === 'betting' && !me.betConfirmed && draftTotal() > 0) {
+        delta.textContent = `mise ${fmt(draftTotal())}`;
         delta.className = '';
       } else {
-        delta.textContent = me.stats.net ? `session ${signed(me.stats.net)}` : '';
-        delta.className = me.stats.net > 0 ? 'pos' : me.stats.net < 0 ? 'neg' : '';
+        delta.textContent = me.profit ? `bénéfice ${signed(me.profit)}${me.rebuys ? ` · ${me.rebuys} recave${me.rebuys > 1 ? 's' : ''}` : ''}` : (me.rebuys ? `${me.rebuys} recave${me.rebuys > 1 ? 's' : ''}` : '');
+        delta.className = me.profit > 0 ? 'pos' : me.profit < 0 ? 'neg' : '';
       }
     }
 
     S.hint = computeHint(st);
     const a = st.actions || {};
     const turnP = st.turn ? st.players.find((p) => p.id === st.turn.playerId) : null;
-    const key = JSON.stringify([st.phase, me && [me.seat, me.chips, me.betConfirmed, me.bet, me.inRound, me.insuranceDecided, me.lastNet], a, S.lastBet, st.turn, turnP && turnP.name, S.showHint, S.hint && S.hint.action, st.hostId === st.you, st.settings.minBet, st.settings.maxBet, st.round]);
+    const key = JSON.stringify([st.phase, me && [me.seat, me.chips, me.betConfirmed, me.bet, me.inRound, me.insuranceDecided, me.lastNet], a, S.last, st.turn, turnP && turnP.name, S.showHint, S.hint && S.hint.action, st.hostId === st.you, st.settings.minBet, st.settings.maxBet, st.settings.sidePerfectPairs, st.settings.side21p3, st.settings.sideMax, st.round]);
     if (key === S.dockKey) { updateBetControls(st); return; }
     S.dockKey = key;
 
@@ -787,22 +884,27 @@
           break;
         }
         if (!me.betConfirmed) {
-          const max = Math.min(st.settings.maxBet, Math.floor(me.chips));
           const denoms = availableDenoms(st);
+          const anySide = st.settings.sidePerfectPairs || st.settings.side21p3;
+          const tBtn = (k, label, odds) => `<button class="bt" data-target="${k}" title="Les jetons iront sur : ${label}"><span>${label}${odds ? ` <i>${odds}</i>` : ''}</span><b data-amt="${k}">0</b></button>`;
+          const targets = anySide
+            ? `<div class="bet-targets">${tBtn('main', 'Main', '')}${st.settings.sidePerfectPairs ? tBtn('pp', 'Paires', 'jusqu\'à 25:1') : ''}${st.settings.side21p3 ? tBtn('t3', '21+3', 'jusqu\'à 100:1') : ''}</div>`
+            : `<div class="bet-box"><small>MISE</small><b data-amt="main">0</b></div>`;
           c.innerHTML = `
-            <div class="chip-row">${denoms.map((d, i) => `<button class="chip-btn" data-chip="${d}" title="Ajouter ${d} (touche ${i + 1})" ${S.draft + d > max && S.draft >= max ? 'disabled' : ''}>${chipHTML(d)}</button>`).join('')}</div>
-            <div class="bet-box"><small>MISE</small><b>${fmt(S.draft)}</b></div>
+            <div class="chip-row">${denoms.map((d, i) => `<button class="chip-btn" data-chip="${d}" title="Ajouter ${d} (touche ${i + 1})">${chipHTML(d)}</button>`).join('')}</div>
+            ${targets}
             <div class="btn-col">
-              <button class="btn btn-ghost btn-sm" data-do="clear" ${S.draft ? '' : 'disabled'}>Effacer</button>
-              <button class="btn btn-ghost btn-sm" data-do="x2" ${S.draft && S.draft < max ? '' : 'disabled'}>×2</button>
+              <button class="btn btn-ghost btn-sm" data-do="clear">Effacer</button>
+              <button class="btn btn-ghost btn-sm" data-do="x2">×2</button>
             </div>
             <div class="btn-col">
-              <button class="btn btn-ghost btn-sm" data-do="rebet" ${S.lastBet ? '' : 'disabled'}>${S.lastBet ? 'Rejouer ' + fmt(Math.min(S.lastBet, max)) : 'Rejouer'}</button>
+              <button class="btn btn-ghost btn-sm" data-do="rebet">Rejouer</button>
               <button class="btn btn-ghost btn-sm" data-do="max">Max</button>
             </div>
-            <button class="btn btn-gold btn-lg" data-do="bet" ${S.draft >= st.settings.minBet ? '' : 'disabled'}>Miser <kbd>⏎</kbd></button>`;
+            <button class="btn btn-gold btn-lg" data-do="bet">Miser <kbd>⏎</kbd></button>`;
         } else {
-          c.innerHTML = msg(`Mise validée : ${fmt(me.bet)}`, 'En attente des autres joueurs…', true) + '<button class="btn btn-ghost btn-sm" data-do="cancel-bet">Modifier</button>';
+          const sd = me.sides.pp + me.sides.t3;
+          c.innerHTML = msg(`Mise validée : ${fmt(me.bet)}${sd ? ` + ${fmt(sd)} side` : ''}`, 'En attente des autres joueurs…', true) + '<button class="btn btn-ghost btn-sm" data-do="cancel-bet">Modifier</button>';
         }
         break;
       }
@@ -857,44 +959,59 @@
 
   /** Met à jour les contrôles de mise sans reconstruire le dock. */
   function updateBetControls(st) {
-    const box = $('#dockCenter .bet-box b');
     const me = S.me;
-    if (!box || !me) return;
-    const max = Math.min(st.settings.maxBet, Math.floor(me.chips));
-    box.textContent = fmt(S.draft);
-    $$('#dockCenter [data-chip]').forEach((b) => { b.disabled = S.draft >= max; });
+    if (!me || !$('#dockCenter [data-do="bet"]')) return;
+    fixTarget(st);
+    for (const k of TARGETS) {
+      const b = $(`#dockCenter [data-amt="${k}"]`);
+      if (b) b.textContent = fmt(getDraft(k));
+      const t = $(`#dockCenter [data-target="${k}"]`);
+      if (t) t.classList.toggle('on', S.target === k);
+    }
+    const full = getDraft(S.target) >= limitFor(st, S.target);
+    $$('#dockCenter [data-chip]').forEach((b) => { b.disabled = full; });
     const set = (sel, on) => { const el = $(sel); if (el) el.disabled = !on; };
-    set('#dockCenter [data-do="clear"]', S.draft > 0);
-    set('#dockCenter [data-do="x2"]', S.draft > 0 && S.draft < max);
+    const tot = draftTotal();
+    set('#dockCenter [data-do="clear"]', tot > 0);
+    set('#dockCenter [data-do="x2"]', tot > 0);
+    set('#dockCenter [data-do="max"]', !full);
     set('#dockCenter [data-do="bet"]', S.draft >= st.settings.minBet);
+    const lastTot = S.last.main + S.last.pp + S.last.t3;
     const rb = $('#dockCenter [data-do="rebet"]');
-    if (rb) { rb.disabled = !S.lastBet; rb.textContent = S.lastBet ? 'Rejouer ' + fmt(Math.min(S.lastBet, max)) : 'Rejouer'; }
+    if (rb) { rb.disabled = !S.last.main; rb.textContent = S.last.main ? 'Rejouer ' + fmt(lastTot) : 'Rejouer'; }
+  }
+
+  function rebet(st) {
+    S.draft = 0;
+    S.side = { pp: 0, t3: 0 };
+    setDraft('main', Math.min(limitFor(st, 'main'), S.last.main));
+    for (const k of ['pp', 't3']) if (sideOn(st, k)) setDraft(k, Math.min(limitFor(st, k), S.last[k]));
   }
 
   async function dockAction(what, el) {
     const st = S.st;
     const me = S.me;
     if (!st || !me) return;
-    const max = Math.min(st.settings.maxBet, Math.floor(me.chips));
     Sound.unlock();
     switch (what) {
       case 'sit': await call('seat:take'); break;
       case 'open-lobby': S.settingsOpen = true; renderLobby(st); break;
-      case 'clear': S.draft = 0; Sound.play('click'); break;
-      case 'x2': S.draft = Math.min(max, S.draft * 2); Sound.play('chip'); break;
-      case 'rebet': S.draft = Math.min(max, S.lastBet); Sound.play('chip'); break;
-      case 'max': S.draft = max; Sound.play('chip'); break;
+      case 'clear': S.draft = 0; S.side = { pp: 0, t3: 0 }; Sound.play('click'); break;
+      case 'x2': for (const k of TARGETS) if (sideOn(st, k)) setDraft(k, Math.min(limitFor(st, k), getDraft(k) * 2)); Sound.play('chip'); break;
+      case 'rebet': rebet(st); Sound.play('chip'); break;
+      case 'max': setDraft(S.target, limitFor(st, S.target)); Sound.play('chip'); break;
       case 'bet': {
-        if (S.draft < st.settings.minBet) { toast(`Mise minimale : ${fmt(st.settings.minBet)}`, 'err'); return; }
+        if (S.draft < st.settings.minBet) { toast(`Mise minimale sur la main : ${fmt(st.settings.minBet)}`, 'err'); return; }
         const amount = Math.floor(S.draft);
-        const r = await call('bet:place', { amount });
-        if (r.ok) { S.lastBet = amount; }
+        const sides = { pp: sideOn(st, 'pp') ? S.side.pp : 0, t3: sideOn(st, 't3') ? S.side.t3 : 0 };
+        const r = await call('bet:place', { amount, sides });
+        if (r.ok) S.last = { main: amount, pp: sides.pp, t3: sides.t3 };
         break;
       }
       case 'cancel-bet': {
-        const prevBet = me.bet;
+        const prev = { bet: me.bet, sides: { ...me.sides } };
         const r = await call('bet:cancel');
-        if (r.ok) S.draft = prevBet;
+        if (r.ok) { S.draft = prev.bet; S.side = prev.sides; }
         break;
       }
       case 'rebuy': await call('rebuy'); break;
@@ -920,9 +1037,11 @@
     const st = S.st;
     const me = S.me;
     if (!st || !me || st.phase !== 'betting' || me.betConfirmed) return;
-    const max = Math.min(st.settings.maxBet, Math.floor(me.chips));
-    if (S.draft >= max) { toast('Mise maximale atteinte.', 'err'); return; }
-    S.draft = Math.min(max, S.draft + d);
+    fixTarget(st);
+    const k = S.target;
+    const lim = limitFor(st, k);
+    if (getDraft(k) >= lim) { toast(k === 'main' ? 'Mise maximale atteinte.' : `Side bet au maximum (${fmt(lim)}).`, 'err'); return; }
+    setDraft(k, Math.min(lim, getDraft(k) + d));
     Sound.play('chip');
     render();
   }
@@ -937,14 +1056,17 @@
     { k: 'bjPayout', label: 'Paiement du blackjack', type: 'select', opts: [['3:2', '3 pour 2 (classique)'], ['6:5', '6 pour 5 (Vegas radin)']] },
     { k: 'turnTime', label: 'Temps par décision (s)', type: 'number', min: 5, max: 120 },
     { k: 'betTime', label: 'Temps pour miser (s)', type: 'number', min: 5, max: 60 },
-    { k: 'maxSeats', label: 'Places à la table', type: 'select', num: true, opts: [1, 2, 3, 4, 5, 6, 7].map((n) => [n, n + (n > 1 ? ' places' : ' place')]) },
+    { k: 'maxSeats', label: 'Places à la table', type: 'select', num: true, opts: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [n, n + (n > 1 ? ' places' : ' place')]) },
+    { k: 'sideMax', label: 'Mise max par side bet', type: 'number', min: 1 },
     { k: 'maxHands', label: 'Séparations', type: 'select', num: true, opts: [[1, 'Interdites'], [2, 'Jusqu\'à 2 mains'], [3, 'Jusqu\'à 3 mains'], [4, 'Jusqu\'à 4 mains']] },
     { k: 'dealerHitsSoft17', label: 'Croupier tire sur soft 17', type: 'toggle' },
     { k: 'doubleAfterSplit', label: 'Doubler après séparation', type: 'toggle' },
     { k: 'surrender', label: 'Abandon autorisé', type: 'toggle' },
     { k: 'insurance', label: 'Assurance proposée', type: 'toggle' },
     { k: 'allowRebuy', label: 'Recave autorisée', type: 'toggle' },
-    { k: 'showCount', label: 'Comptage Hi-Lo visible', type: 'toggle' }
+    { k: 'showCount', label: 'Comptage Hi-Lo visible', type: 'toggle' },
+    { k: 'sidePerfectPairs', label: 'Side bet Paires parfaites', type: 'toggle' },
+    { k: 'side21p3', label: 'Side bet 21+3', type: 'toggle' }
   ];
 
   function buildSettingsForm() {
@@ -1015,11 +1137,12 @@
 
   // ---------------------------------------------------------------- panneau latéral
   function renderSide(st) {
-    const sorted = st.players.slice().sort((a, b) => b.chips - a.chips);
-    $('#board').innerHTML = sorted.map((p, i) => `<div class="board-row ${p.id === st.you ? 'me' : ''}">
+    // Classement au bénéfice réel : jetons − (cave de départ + recaves). Une recave ne fait pas monter au classement.
+    const sorted = st.players.slice().sort((a, b) => b.profit - a.profit || a.rebuys - b.rebuys || b.chips - a.chips);
+    $('#board').innerHTML = '<p class="board-note">Classé au bénéfice : jetons − (cave + recaves).</p>' + sorted.map((p, i) => `<div class="board-row ${p.id === st.you ? 'me' : ''}">
       <span class="rank">${i + 1}</span>
-      <span>${esc(p.name)}<span class="meta">V ${p.stats.wins} · D ${p.stats.losses} · N ${p.stats.pushes} · BJ ${p.stats.blackjacks}${p.rebuys ? ' · recaves ' + p.rebuys : ''}</span></span>
-      <span class="val">${fmt(p.chips)}<small class="${p.stats.net > 0 ? 'pos' : p.stats.net < 0 ? 'neg' : ''}" style="color:${p.stats.net > 0 ? 'var(--green)' : p.stats.net < 0 ? 'var(--red)' : 'var(--muted)'}">${p.stats.net ? signed(p.stats.net) : '±0'}</small></span>
+      <span>${esc(p.name)}<span class="meta">${fmt(p.chips)} jetons${p.rebuys ? ` · <b class="rb">${p.rebuys} recave${p.rebuys > 1 ? 's' : ''} (−${fmt(p.buyIn - st.settings.startingChips)})</b>` : ''}</span><span class="meta">V ${p.stats.wins} · D ${p.stats.losses} · N ${p.stats.pushes} · BJ ${p.stats.blackjacks}</span></span>
+      <span class="val" style="color:${p.profit > 0 ? 'var(--green)' : p.profit < 0 ? 'var(--red)' : 'var(--gold-hi)'}">${p.profit ? signed(p.profit) : '±0'}<small style="color:var(--muted)">bénéfice</small></span>
     </div>`).join('');
     $('#history').innerHTML = st.history.length
       ? st.history.slice().reverse().map((h) => `<span class="${h.bust ? 'bust' : h.blackjack ? 'bj' : ''}" title="Manche ${h.round}">${h.blackjack ? 'BJ' : h.total}</span>`).join('')
@@ -1044,9 +1167,15 @@
           <li>Mises de ${fmt(s.minBet)} à ${fmt(s.maxBet)} · cave ${fmt(s.startingChips)}${s.allowRebuy ? ' · recave autorisée' : ''}</li>
           <li>${s.turnTime} s par décision, ${s.betTime} s pour miser</li>
         </ul>
+        <h4>Side bets</h4>
+        ${s.sidePerfectPairs || s.side21p3 ? `<p>Facultatifs, de 1 à ${fmt(s.sideMax)} jetons chacun, résolus dès la donne (même si le croupier a blackjack). Choisissez où vont vos jetons avec les boutons Main / Paires / 21+3, la touche <kbd>T</kbd>, ou en cliquant sur les cercles de votre place.</p>` : '<p>Désactivés sur cette table.</p>'}
+        ${s.sidePerfectPairs ? `<p><b>Paires parfaites</b> — vos 2 premières cartes font une paire (même rang exact) :</p>
+        <table class="pay"><tr><td>Paire parfaite (même couleur et enseigne)</td><td>25:1</td></tr><tr><td>Paire de couleur (même couleur, enseigne différente)</td><td>12:1</td></tr><tr><td>Paire mixte (rouge + noir)</td><td>6:1</td></tr></table>` : ''}
+        ${s.side21p3 ? `<p><b>21+3</b> — vos 2 cartes + la carte visible du croupier, comme une main de poker :</p>
+        <table class="pay"><tr><td>Brelan assorti (3 cartes identiques)</td><td>100:1</td></tr><tr><td>Quinte flush</td><td>40:1</td></tr><tr><td>Brelan</td><td>30:1</td></tr><tr><td>Suite (As haut ou bas)</td><td>10:1</td></tr><tr><td>Couleur (même enseigne)</td><td>5:1</td></tr></table>` : ''}
         <h4>Raccourcis</h4>
         <ul>
-          <li><kbd>1</kbd>…<kbd>6</kbd> jetons · <kbd>⏎</kbd> miser · <kbd>⌫</kbd> effacer</li>
+          <li><kbd>1</kbd>…<kbd>6</kbd> jetons · <kbd>T</kbd> main / side bets · <kbd>⏎</kbd> miser · <kbd>⌫</kbd> effacer</li>
           <li><kbd>H</kbd> tirer · <kbd>S</kbd> rester · <kbd>D</kbd> doubler · <kbd>P</kbd> séparer · <kbd>R</kbd> abandonner</li>
           <li><kbd>A</kbd> conseil AXIOM · <kbd>O</kbd>/<kbd>N</kbd> assurance · <kbd>C</kbd> chat</li>
         </ul>`;
@@ -1153,6 +1282,8 @@
   // ================================================================ événements globaux
   function bindGame() {
     $('#dock').addEventListener('click', (e) => {
+      const tg = e.target.closest('[data-target]');
+      if (tg) { S.target = tg.dataset.target; Sound.play('click'); return updateBetControls(S.st); }
       const chip = e.target.closest('[data-chip]');
       if (chip && !chip.disabled) return addChip(Number(chip.dataset.chip));
       const act = e.target.closest('[data-act]');
@@ -1222,10 +1353,16 @@
         if (n >= 1 && n <= denoms.length) { e.preventDefault(); return addChip(denoms[n - 1]); }
         if (e.key === 'Enter') {
           e.preventDefault();
-          if (!S.draft && S.lastBet) S.draft = Math.min(S.lastBet, Math.min(st.settings.maxBet, Math.floor(S.me.chips)));
+          if (!draftTotal() && S.last.main) rebet(st);
           return dockAction('bet');
         }
         if (e.key === 'Backspace') { e.preventDefault(); return dockAction('clear'); }
+        if (key === 't') {
+          const avail = TARGETS.filter((k) => sideOn(st, k));
+          S.target = avail[(avail.indexOf(S.target) + 1) % avail.length];
+          Sound.play('click');
+          return render();
+        }
       }
       if (st.phase === 'insurance' && st.actions && st.actions.insurance) {
         if (key === 'o' || key === 'y') return dockAction('ins-yes');

@@ -37,8 +37,9 @@ function autoplay(c) {
       if (st.phase === 'betting' && !me.betConfirmed && me.seat !== null) {
         c.startChips = me.chips;
         const amount = Math.min(st.settings.maxBet, Math.max(st.settings.minBet, 10 * (1 + Math.floor(Math.random() * 5))));
-        if (me.chips >= amount) {
-          const r = await c.emit('bet:place', { amount });
+        const sides = { pp: Math.random() < 0.5 ? 5 : 0, t3: Math.random() < 0.5 ? 5 : 0 };
+        if (me.chips >= amount + 10) {
+          const r = await c.emit('bet:place', { amount, sides });
           if (!r.ok) c.errors.push('bet ' + r.error);
         } else if (st.actions.rebuy) await c.emit('rebuy');
       } else if (st.phase === 'insurance' && st.actions.insurance) {
@@ -59,6 +60,8 @@ function autoplay(c) {
         // invariant : variation de jetons sur la manche = net annoncé
         const diff = Math.round((me.chips - c.startChips) * 100) / 100;
         assert.strictEqual(diff, me.lastNet, `${c.label} manche ${st.round} : ${diff} ≠ ${me.lastNet}`);
+        // le bénéfice affiché au classement = somme des résultats de manche
+        assert.strictEqual(me.profit, me.stats.net, `${c.label} : bénéfice ${me.profit} ≠ net cumulé ${me.stats.net}`);
         for (const h of me.hands) assert.ok(h.result, 'main sans résultat');
         assert.ok(st.dealer.revealed, 'carte cachée non retournée au règlement');
       }
