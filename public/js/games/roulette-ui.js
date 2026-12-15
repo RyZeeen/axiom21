@@ -339,6 +339,11 @@
       right.innerHTML = '';
       return;
     }
+    if (st.phase !== 'spinning' && !me.wagered && me.chips < st.settings.minBet && !st.settings.allowRebuy) {
+      c.innerHTML = '<div class="dock-msg">Vous êtes à sec<small>La recave est désactivée sur cette table : vous pouvez regarder la partie.</small></div>';
+      right.innerHTML = '';
+      return;
+    }
     if (st.phase === 'betting') {
       if (st.canRebuy) {
         c.innerHTML = `<div class="dock-msg">Plus assez de jetons</div><button class="btn btn-gold" data-rl="rebuy">Se recaver (+${A.fmt(st.settings.startingChips)})</button>`;

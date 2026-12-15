@@ -12,6 +12,14 @@ const LINES = {
     'Ah, {name}. J\'avais calculé 87 % de chances que vous veniez.',
     'Installez-vous, {name}. Ici, seule la probabilité est reine.'
   ],
+  welcomeBack: [
+    'Re-bonjour {name}. Vous retrouvez vos {amount} jetons, rien de plus.',
+    'Retour de {name}, avec ses {amount} jetons. Ma mémoire est parfaite.'
+  ],
+  welcomeBackBroke: [
+    '{name} revient… toujours sans un jeton. Bien essayé : je n\'oublie rien.',
+    'Re-bonjour {name}. Quitter et revenir ne remplit pas les poches : vous êtes toujours à sec.'
+  ],
   leave: [
     '{name} quitte la table. Les jetons restent, les souvenirs aussi.',
     'Au revoir, {name}. Mon modèle regrettera votre style de jeu.'

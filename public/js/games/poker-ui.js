@@ -280,6 +280,11 @@
       right.innerHTML = '';
       return;
     }
+    if (!me.inHand && me.chips <= 0 && !st.settings.allowRebuy) {
+      c.innerHTML = '<div class="dock-msg">Vous êtes à sec<small>La recave est désactivée sur cette table : vous pouvez regarder la partie.</small></div>';
+      right.innerHTML = '';
+      return;
+    }
     const hasCards = me.inHand && me.hole && me.hole.length > 0 && st.phase !== 'handover';
     const eyeBtn = hasCards ? `<button class="btn btn-sm btn-ghost pk-eye" data-pk="eye">${masking(st) ? '👁 Voir mes cartes' : '🙈 Cacher mes cartes'} <kbd>V</kbd></button>` : '';
     const showHint = liveHintOn() && hint && hint.advice && me.inHand && !me.folded && st.phase !== 'handover';

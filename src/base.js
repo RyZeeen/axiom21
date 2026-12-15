@@ -51,6 +51,8 @@ class BaseRoom {
     this.lastActivity = Date.now();
     this.destroyed = false;
     this.botSeq = 0;
+    // Mémoire des soldes des joueurs partis (par navigateur) : quitter puis revenir ne remet pas à 1 000.
+    this.ledger = new Map();
     this._jabTimer = setInterval(() => this.jabTick(), 2000);
     if (this._jabTimer.unref) this._jabTimer.unref();
   }
@@ -138,8 +140,12 @@ class BaseRoom {
     return null;
   }
 
-  addPlayer({ name, socketId = null, isBot = false }) {
+  addPlayer({ name, socketId = null, isBot = false, device = null }) {
     if (this.players.size >= MAX_MEMBERS) throw new Error('La table est pleine.');
+    const dev = !isBot && typeof device === 'string' && /^[a-f0-9]{16,64}$/.test(device) ? device : null;
+    if (dev && this.members.some((m) => m.device === dev && !m.left && m.connected)) {
+      throw new Error('Vous êtes déjà à cette table (dans un autre onglet ?).');
+    }
     const p = {
       id: crypto.randomBytes(6).toString('hex'),
       token: isBot ? null : crypto.randomBytes(24).toString('hex'),
@@ -156,8 +162,16 @@ class BaseRoom {
       lastNet: null,
       rebuys: 0,
       streak: 0,
-      stats: { rounds: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, net: 0, biggestWin: 0 }
+      stats: { rounds: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, net: 0, biggestWin: 0 },
+      device: dev
     };
+    // Retour d'un joueur déjà passé par cette table : on lui rend son solde exact (même 0), pas une cave neuve
+    const back = dev && this.ledger.get(dev);
+    if (back) {
+      Object.assign(p, { chips: back.chips, buyIn: back.buyIn, rebuys: back.rebuys, streak: back.streak, stats: { ...back.stats } });
+      this.ledger.delete(dev);
+      p.returning = true;
+    }
     const names = new Set(this.members.map((m) => m.name.toLowerCase()));
     if (names.has(p.name.toLowerCase())) {
       let k = 2;
@@ -194,11 +208,39 @@ class BaseRoom {
       this.poke();
     } else {
       this.beforeRemove(p);
+      this.remember(p);
       this.players.delete(p.id);
     }
     if (!silent && !p.isBot) this.say('leave', { name: p.name });
     if (this.hostId === p.id) this.transferHost();
     this.broadcast();
+  }
+
+  /**
+   * Ce navigateur a encore une place ici (parti en pleine manche, ou déconnecté) : on la lui rend
+   * au lieu de créer un nouveau joueur avec une cave neuve.
+   */
+  reclaim(device, name, socketId) {
+    if (typeof device !== 'string') return null;
+    const p = this.members.find((m) => m.device === device && (m.left || !m.connected));
+    if (!p) return null;
+    p.left = false;
+    p.connected = true;
+    p.disconnectedAt = 0;
+    p.socketId = socketId;
+    p.token = crypto.randomBytes(24).toString('hex');
+    const n = cleanName(name);
+    if (n && !this.members.some((m) => m !== p && m.name.toLowerCase() === n.toLowerCase())) p.name = n;
+    if (!this.hostId) this.hostId = p.id;
+    p.returning = true;
+    return p;
+  }
+
+  /** Note le solde d'un joueur qui quitte définitivement la table (après remboursement des mises non jouées). */
+  remember(p) {
+    if (!p.device) return;
+    this.ledger.set(p.device, { chips: p.chips, buyIn: p.buyIn, rebuys: p.rebuys, streak: p.streak, stats: { ...p.stats } });
+    if (this.ledger.size > 200) this.ledger.delete(this.ledger.keys().next().value);
   }
 
   transferHost() {
@@ -223,6 +265,7 @@ class BaseRoom {
       const expired = !p.isBot && !p.connected && now - p.disconnectedAt > GRACE_MS;
       if ((p.left || expired) && !this.isMidRound(p)) {
         this.beforeRemove(p);
+        this.remember(p);
         this.players.delete(p.id);
         if (this.hostId === p.id) this.transferHost();
       }

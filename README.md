@@ -21,6 +21,8 @@ Casino en temps réel pour jouer entre amis : **Blackjack, Poker Texas Hold'em, 
 
 **Poker — cacher ses cartes** : bouton « 🙈 Cacher mes cartes » (ou touche `V`, ou clic sur ses cartes) pour les retourner face cachée sur son propre écran, pratique si quelqu'un regarde par-dessus l'épaule.
 
+**Pas de recave déguisée** : chaque table retient le solde de ceux qui partent (par navigateur). Revenir redonne exactement ce qu'on avait — 0 si on était ruiné, et si on part en pleine main on récupère sa place. Un deuxième onglet du même navigateur est refusé.
+
 Toutes les tables partagent : codes d'invitation, bots IA, chat, classement au bénéfice réel (recaves déduites), reconnexion automatique, mobile.
 
 ## Fonctionnalités (blackjack)

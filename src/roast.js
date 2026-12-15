@@ -15,6 +15,10 @@ module.exports = {
     'Salut {name}, espèce de distributeur de jetons ambulant.',
     'Ah, {name}. Mes algorithmes t\'ont classé « victime idéale ». Fais pas mentir les stats.'
   ],
+  welcomeBackBroke: [
+    '{name} croyait qu\'en revenant il aurait des jetons gratos. Raté, gros malin : toujours à sec.',
+    'Hé {name}, tu pensais que j\'avais la mémoire d\'un poisson rouge ? Zéro jeton, comme quand t\'es parti.'
+  ],
   leave: [
     '{name} se casse. Bon débarras, il puait la défaite.',
     '{name} se barre la queue entre les jambes. Classique.',

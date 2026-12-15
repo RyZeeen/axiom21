@@ -125,7 +125,7 @@ io.on('connection', (socket) => {
     return ctx.room;
   };
 
-  on('room:create', false, ({ name, settings, game }) => {
+  on('room:create', false, ({ name, settings, game, device }) => {
     if (ctx) throw new Error('Quittez d\'abord la salle actuelle.');
     if (rooms.size >= MAX_ROOMS) throw new Error('Serveur plein, réessayez plus tard.');
     const kind = typeof game === 'string' && GAMES[game] ? game : 'blackjack';
@@ -133,20 +133,21 @@ io.on('connection', (socket) => {
     const code = makeCode();
     const room = new RoomClass({ code, io, settings });
     rooms.set(code, room);
-    const p = room.addPlayer({ name: cleanName(name), socketId: socket.id });
+    const p = room.addPlayer({ name: cleanName(name), socketId: socket.id, device });
     bind(room, p);
     room.say('welcome', { name: p.name });
     room.broadcast();
     return { code, token: p.token, playerId: p.id, game: kind };
   });
 
-  on('room:join', false, ({ code, name }) => {
+  on('room:join', false, ({ code, name, device }) => {
     if (ctx) throw new Error('Quittez d\'abord la salle actuelle.');
     const room = rooms.get(normCode(code));
     if (!room || room.destroyed) throw new Error('Salle introuvable. Vérifiez le code.');
-    const p = room.addPlayer({ name: cleanName(name), socketId: socket.id });
+    const p = room.reclaim(device, name, socket.id) || room.addPlayer({ name: cleanName(name), socketId: socket.id, device });
     bind(room, p);
-    room.say('welcome', { name: p.name });
+    if (p.returning) room.say(p.chips < room.minStake() ? 'welcomeBackBroke' : 'welcomeBack', { name: p.name, amount: p.chips });
+    else room.say('welcome', { name: p.name });
     room.broadcast();
     return { code: room.code, token: p.token, playerId: p.id };
   });
@@ -247,7 +248,7 @@ server.listen(PORT, () => {
     .flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal)
     .map((i) => i.address);
-  console.log(`\n  ♠ AXIOM 21 — Blackjack multijoueur`);
+  console.log(`\n  ♠ AXIOM 21 — Casino multijoueur`);
   console.log(`  ➜ Local   : http://localhost:${port}`);
   for (const ip of ips) console.log(`  ➜ Réseau  : http://${ip}:${port}`);
   console.log('');

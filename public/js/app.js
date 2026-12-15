@@ -20,6 +20,13 @@
   const prefs = Object.assign({ name: '', back: 'royal', sound: true, voice: false, autoHint: false, game: 'blackjack' }, store.get(PREFS_KEY, {}));
   const savePrefs = () => store.set(PREFS_KEY, prefs);
   let session = store.get(SESSION_KEY, null);
+  // Identifiant de ce navigateur : la table retrouve votre solde si vous partez et revenez.
+  if (!/^[a-f0-9]{32}$/.test(prefs.device || '')) {
+    const b = new Uint8Array(16);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    prefs.device = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    store.set(PREFS_KEY, prefs);
+  }
 
   const S = {
     socket: null,
@@ -275,14 +282,14 @@
     };
     $('#btnCreate').addEventListener('click', async () => {
       Sound.unlock();
-      const r = await call('room:create', { name: getName(), game: prefs.game });
+      const r = await call('room:create', { name: getName(), game: prefs.game, device: prefs.device });
       if (r.ok) { saveSession(r.code, r.token); enterGame(r.code); }
     });
     $('#btnJoin').addEventListener('click', async () => {
       Sound.unlock();
       const code = codeI.value.trim();
       if (code.length !== 5) { toast('Le code fait 5 caractères.', 'err'); codeI.focus(); return; }
-      const r = await call('room:join', { code, name: getName() });
+      const r = await call('room:join', { code, name: getName(), device: prefs.device });
       if (r.ok) { saveSession(r.code, r.token); enterGame(r.code); }
     });
     (qRoom ? nameI : nameI).focus();
