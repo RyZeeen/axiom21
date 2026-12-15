@@ -133,5 +133,41 @@
     return total / iterations;
   }
 
-  return { best, score5, equity, describe, VAL, CATS };
+  /**
+   * Équité de plusieurs mains CONNUES (tapis et suivi) avec le tableau actuel.
+   * Exacte s'il reste 0 à 2 cartes à tirer (≤ 990 tableaux), Monte-Carlo au-delà.
+   * Renvoie pour chaque main { win, tie, equity } : win = % de victoires seules, tie = % d'égalités, equity = victoires + part du pot sur égalité.
+   */
+  function equityKnown(hands, board, iterations = 6000, rnd = Math.random) {
+    const key = (c) => c.rank + c.suit;
+    const known = new Set([].concat(...hands, board).map(key));
+    const deck = FULL_DECK.filter((c) => !known.has(key(c)));
+    const need = 5 - board.length;
+    const wins = hands.map(() => 0);
+    const ties = hands.map(() => 0); // nombre de tableaux finissant en égalité
+    const share = hands.map(() => 0); // part du pot récupérée sur ces égalités
+    let total = 0;
+    const run = (fb) => {
+      const scores = hands.map((h) => best(h.concat(fb)).score);
+      const top = Math.max(...scores);
+      const nTop = scores.filter((s) => s === top).length;
+      scores.forEach((s, i) => { if (s === top) { if (nTop === 1) wins[i]++; else { ties[i]++; share[i] += 1 / nTop; } } });
+      total++;
+    };
+    if (need <= 0) run(board);
+    else if (need <= 2) {
+      for (const idx of combinations(deck.length, need)) run(board.concat(idx.map((i) => deck[i])));
+    } else {
+      for (let it = 0; it < iterations; it++) {
+        for (let i = 0; i < need; i++) {
+          const j = i + Math.floor(rnd() * (deck.length - i));
+          const t = deck[i]; deck[i] = deck[j]; deck[j] = t;
+        }
+        run(board.concat(deck.slice(0, need)));
+      }
+    }
+    return hands.map((_, i) => ({ win: wins[i] / total, tie: ties[i] / total, equity: (wins[i] + share[i]) / total }));
+  }
+
+  return { best, score5, equity, equityKnown, describe, VAL, CATS };
 });

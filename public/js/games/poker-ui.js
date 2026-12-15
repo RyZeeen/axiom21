@@ -63,6 +63,8 @@
     renderPot(st);
     renderSeats(st);
     highlightBest(st);
+    const me = A.me;
+    if (liveHintOn() && me && me.inHand && !me.folded && !masking(st) && st.phase !== 'handover') computeHint(st);
     renderDock(st);
   }
 
@@ -101,7 +103,7 @@
         el.dataset.id = p.id;
         el.innerHTML = `<div class="pk-cards hand"></div><div class="pk-bet"></div><div class="pk-btn hidden">D</div>
           <div class="plate"><div class="avatar"></div><div class="plate-txt"><div class="plate-name"></div><div class="plate-chips"></div></div></div>
-          <div class="pk-tag hidden"></div><div class="pk-hand hidden"></div>`;
+          <div class="pk-tag hidden"></div><div class="pk-hand hidden"></div><div class="pk-eq hidden"><b></b><i><s></s></i></div>`;
         el.querySelector('.pk-cards').addEventListener('click', () => { if (el.classList.contains('me')) toggleHide(); });
         box.appendChild(el);
       }
@@ -111,6 +113,7 @@
       const isMe = p.id === st.you;
       const turn = st.turn && st.turn.playerId === p.id;
       el.classList.toggle('me', isMe);
+      el.classList.toggle('upper', ps.dy > 60); // places du haut : étiquettes à côté du nom, pas au-dessus
       el.classList.toggle('turn', !!turn);
       el.classList.toggle('folded', !!p.folded);
       el.classList.toggle('out', !p.inHand && ['preflop', 'flop', 'turn', 'river'].includes(st.phase));
@@ -126,8 +129,9 @@
       cards.title = isMe && hole.length ? (masking(st) ? 'Cliquez pour voir vos cartes (V)' : 'Cliquez pour cacher vos cartes (V)') : '';
       // mise devant le joueur
       const bet = A.$('.pk-bet', el);
-      const bf = 0.5;
-      Object.assign(bet.style, { left: (ps.dx * bf).toFixed(1) + 'px', top: (ps.dy * bf).toFixed(1) + 'px' });
+      // ma mise à droite de mes cartes (jamais dessus) ; les autres entre leur place et le centre
+      if (isMe) Object.assign(bet.style, { left: (ps.dx * 0.5 + (A.portrait ? 150 : 128)).toFixed(1) + 'px', top: (ps.dy * 0.42).toFixed(1) + 'px' });
+      else Object.assign(bet.style, { left: (ps.dx * 0.5).toFixed(1) + 'px', top: (ps.dy * 0.5).toFixed(1) + 'px' });
       const bk = String(p.bet);
       if (bet.dataset.k !== bk) {
         bet.dataset.k = bk;
@@ -138,7 +142,8 @@
       btn.classList.toggle('hidden', st.button !== p.seat || st.phase === 'waiting' || st.phase === 'lobby');
       const len = Math.hypot(ps.dx, ps.dy) || 1;
       const side = { x: -ps.dy / len, y: ps.dx / len }; // perpendiculaire à l'axe place → centre
-      Object.assign(btn.style, { left: (ps.dx * 0.5 + side.x * 74).toFixed(1) + 'px', top: (ps.dy * 0.5 + side.y * 74).toFixed(1) + 'px' });
+      if (isMe) Object.assign(btn.style, { left: (ps.dx * 0.5 - (A.portrait ? 128 : 112)).toFixed(1) + 'px', top: (ps.dy * 0.42).toFixed(1) + 'px' });
+      else Object.assign(btn.style, { left: (ps.dx * 0.5 + side.x * 74).toFixed(1) + 'px', top: (ps.dy * 0.5 + side.y * 74).toFixed(1) + 'px' });
       // plaque
       const av = A.$('.avatar', el);
       av.style.setProperty('--c', p.color);
@@ -153,6 +158,20 @@
       tag.classList.toggle('hidden', !label);
       tag.className = 'pk-tag' + (label ? '' : ' hidden') + (p.won > 0 && st.phase === 'handover' ? ' win' : p.folded ? ' fold' : p.allIn ? ' allin' : '');
       tag.textContent = label || '';
+      // % de victoire façon Winamax (uniquement quand les mains sont retournées)
+      const eqEl = A.$('.pk-eq', el);
+      const eq = p.equity;
+      eqEl.classList.toggle('hidden', !eq);
+      if (eq) {
+        const lead = st.players.filter((x) => x.equity).every((x) => x.equity.equity <= eq.equity + 1e-9);
+        const pct = Math.round(eq.equity * 1000) / 10;
+        eqEl.classList.toggle('lead', lead && eq.equity > 0);
+        eqEl.classList.toggle('dead', eq.equity === 0);
+        eqEl.classList.toggle('pending', !!eq.pending);
+        const txt = eq.pending ? '… %' : (pct % 1 ? pct.toFixed(1) : pct) + ' %' + (eq.tie >= 0.015 && eq.win < 0.995 ? ` · égalité ${Math.round(eq.tie * 100)} %` : '');
+        if (eqEl.dataset.k !== txt) { eqEl.dataset.k = txt; A.$('b', eqEl).textContent = txt; eqEl.classList.remove('bump'); void eqEl.offsetWidth; eqEl.classList.add('bump'); }
+        A.$('s', eqEl).style.width = (eq.equity * 100).toFixed(1) + '%';
+      }
       const hn = A.$('.pk-hand', el);
       hn.classList.toggle('hidden', !p.handName);
       hn.textContent = p.handName || '';
@@ -196,28 +215,46 @@
     return PE.best(cards).name;
   }
 
+  /** Le conseil se recalcule tout seul (cartes, mises, joueurs couchés) une fois activé. */
+  const liveHintOn = () => !!(A && A.prefs.pkLiveHint);
+  let eqCache = { key: '', eq: null, prev: null };
   function computeHint(st) {
     const me = A.me;
-    const key = JSON.stringify([st.round, (st.board || []).length, me && me.hole && me.hole.map((c) => c.id), st.players.filter((p) => p.inHand && !p.folded).length, st.currentBet, st.pot]);
+    if (!me || !me.hole || me.hole.length < 2 || me.hole[0].hidden) return;
+    const nb = (st.board || []).length;
+    if (nb === 1 || nb === 2) return; // flop en cours de distribution : on attend les 3 cartes
+    const a0 = st.actions || {};
+    const live = st.players.filter((p) => p.inHand && !p.folded).length;
+    const opp = Math.max(1, live - 1);
+    // l'équité ne dépend que des cartes et du nombre d'adversaires ; le conseil dépend aussi des mises
+    const eqKey = JSON.stringify([st.round, (st.board || []).map((c) => c.id), me.hole.map((c) => c.id), opp]);
+    const key = JSON.stringify([eqKey, st.currentBet, st.pot, a0.callAmount || 0, !!st.actions]);
     if (hintKey === key) return;
     hintKey = key;
-    hint = { pending: true };
-    setTimeout(() => {
-      const live = st.players.filter((p) => p.inHand && !p.folded).length;
-      const opp = Math.max(1, live - 1);
-      const eq = PE.equity(me.hole, st.board || [], opp, 1500);
+    const fresh = eqCache.key !== eqKey;
+    if (hint && fresh) hint.pending = true;
+    clearTimeout(computeHint.t);
+    computeHint.t = setTimeout(() => {
+      if (hintKey !== key) return;
+      if (fresh) {
+        const sameHand = eqCache.key && JSON.parse(eqCache.key)[0] === st.round;
+        eqCache = { key: eqKey, eq: PE.equity(me.hole, st.board || [], opp, 4000), prev: sameHand ? eqCache.eq : null };
+      }
+      const eq = eqCache.eq;
       const a = st.actions || {};
       const toCall = a.callAmount || 0;
       const odds = toCall ? toCall / (st.pot + toCall) : 0;
       let advice;
-      if (!toCall) advice = eq * (opp + 1) > 1.5 ? 'Main forte : misez pour faire grossir le pot.' : 'Checkez, rien ne presse.';
+      if (!st.actions) advice = eq * (opp + 1) > 1.6 ? 'Main forte. Attendez votre tour pour mettre la pression.' : eq * (opp + 1) < 0.7 ? 'Main faible : ne mettez pas trop de jetons si on relance.' : 'Main moyenne : voyez venir.';
+      else if (!toCall) advice = eq * (opp + 1) > 1.5 ? 'Main forte : misez pour faire grossir le pot.' : 'Checkez, rien ne presse.';
       else if (eq < odds * 0.9) advice = `Couchez-vous : il faut ${Math.round(odds * 100)} % de chances pour suivre, vous en avez ~${Math.round(eq * 100)} %.`;
       else if (eq * (opp + 1) > 1.8) advice = 'Main très forte : relancez.';
       else advice = `Suivre est rentable (cote du pot ${Math.round(odds * 100)} %).`;
-      hint = { eq, opp, advice };
+      const d = eqCache.prev != null ? eq - eqCache.prev : 0;
+      hint = { eq, opp, advice, delta: Math.abs(d) >= 0.02 ? d : 0 };
       A.resetDock();
       A.render();
-    }, 30);
+    }, 40);
   }
 
   function renderDock(st) {
@@ -230,7 +267,7 @@
     if (turn && (!raiseTo || raiseTo < a.minRaiseTo || raiseTo > a.maxRaiseTo)) raiseTo = a.minRaiseTo;
     const handName = myHandName(st);
     const turnP = st.turn ? st.players.find((p) => p.id === st.turn.playerId) : null;
-    const key = JSON.stringify([st.phase, turn, a, raiseTo, me.seat, me.chips, me.inHand, me.folded, handName, turnP && turnP.id, st.canRebuy, hint && hint.advice, st.round, me.won, hidden()]);
+    const key = JSON.stringify([st.phase, turn, a, raiseTo, me.seat, me.chips, me.inHand, me.folded, handName, turnP && turnP.id, st.canRebuy, hint && [hint.advice, hint.eq, hint.pending], st.round, me.won, hidden(), liveHintOn()]);
     if (!A.dockKey(key)) return;
 
     if (me.seat === null) {
@@ -245,8 +282,9 @@
     }
     const hasCards = me.inHand && me.hole && me.hole.length > 0 && st.phase !== 'handover';
     const eyeBtn = hasCards ? `<button class="btn btn-sm btn-ghost pk-eye" data-pk="eye">${masking(st) ? '👁 Voir mes cartes' : '🙈 Cacher mes cartes'} <kbd>V</kbd></button>` : '';
-    const hintBox = masking(st) ? '' : hint && hint.advice && me.inHand && !me.folded
-      ? `<div class="hint-box"><b>Équité ≈ ${Math.round(hint.eq * 100)} %</b> contre ${hint.opp} adversaire${hint.opp > 1 ? 's' : ''}<br>${A.esc(hint.advice)}</div>`
+    const showHint = liveHintOn() && hint && hint.advice && me.inHand && !me.folded && st.phase !== 'handover';
+    const hintBox = masking(st) ? '' : showHint
+      ? `<div class="hint-box pk-live ${hint.pending ? 'pending' : ''}"><button class="pk-hint-x" data-pk="hintoff" title="Masquer le conseil">✕</button><b>Équité ≈ ${Math.round(hint.eq * 100)} %</b>${hint.delta ? ` <em class="${hint.delta > 0 ? 'up' : 'down'}">${hint.delta > 0 ? '▲' : '▼'} ${Math.abs(Math.round(hint.delta * 100))}</em>` : ''} contre ${hint.opp} adversaire${hint.opp > 1 ? 's' : ''}<br>${A.esc(hint.advice)}</div>`
       : me.inHand && !me.folded && handName ? '<button class="btn btn-sm hint-btn" data-pk="hint">✦ Conseil AXIOM <kbd>H</kbd></button>' : '';
 
     if (turn) {
@@ -316,7 +354,8 @@
     if (w === 'sit') return A.call('seat:take');
     if (w === 'rebuy') return A.call('rebuy');
     if (w === 'lobby') return A.call('room:lobby');
-    if (w === 'hint') { hintKey = ''; computeHint(st); return; }
+    if (w === 'hint') { A.prefs.pkLiveHint = true; A.savePrefs(); hintKey = ''; computeHint(st); return; }
+    if (w === 'hintoff') { A.prefs.pkLiveHint = false; A.savePrefs(); A.resetDock(); A.render(); return; }
     if (w === 'eye') { toggleHide(); return; }
     doAction(w);
   }
@@ -334,7 +373,7 @@
     if (!['f', 'c', 'r', 'a', 'h', 'v'].includes(key)) return false;
     e.preventDefault();
     if (key === 'v') { toggleHide(); return true; }
-    if (key === 'h') { if (A.me && A.me.inHand && !A.me.folded) { hintKey = ''; computeHint(st); } return true; }
+    if (key === 'h') { A.prefs.pkLiveHint = !liveHintOn(); A.savePrefs(); hintKey = ''; if (liveHintOn()) computeHint(st); A.resetDock(); A.render(); return true; }
     if (!myTurn(st)) return true;
     const a = st.actions;
     if (key === 'f') doAction('fold');

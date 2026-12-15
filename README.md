@@ -17,6 +17,8 @@ Casino en temps réel pour jouer entre amis : **Blackjack, Poker Texas Hold'em, 
 
 **Tables en cours** : l'accueil liste en direct les tables publiques (jeu, hôte, joueurs/bots, phase, mises) avec un bouton **Rejoindre** — plus besoin du code. L'hôte peut cocher « Table privée » pour la cacher.
 
+**Poker — % façon Winamax** : à tapis et suivi, chaque joueur en lice affiche son pourcentage de victoire (calcul exact au flop et au turn), recalculé à chaque carte. Le **Conseil AXIOM** (touche `H`) reste affiché et se met à jour en direct : équité recalculée à chaque carte ou joueur couché, conseil adapté à chaque mise, flèche ▲▼ selon l'évolution.
+
 **Poker — cacher ses cartes** : bouton « 🙈 Cacher mes cartes » (ou touche `V`, ou clic sur ses cartes) pour les retourner face cachée sur son propre écran, pratique si quelqu'un regarde par-dessus l'épaule.
 
 Toutes les tables partagent : codes d'invitation, bots IA, chat, classement au bénéfice réel (recaves déduites), reconnexion automatique, mobile.

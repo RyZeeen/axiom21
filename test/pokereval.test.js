@@ -40,3 +40,19 @@ assert.ok(e > 0.81 && e < 0.89, 'équité AA ' + e);
 const e2 = PE.equity(P('7S 2D'), [], 1, 3000);
 assert.ok(e2 > 0.29 && e2 < 0.39, 'équité 72o ' + e2);
 console.log('✓ évaluateur poker (catégories, comparaisons, équité AA≈' + e.toFixed(2) + ', 72o≈' + e2.toFixed(2) + ')');
+
+// équité de mains connues (tapis) : valeurs de référence
+const ek = (hands, board, it) => PE.equityKnown(hands.map(P), board ? P(board) : [], it || 20000);
+let r = ek(['AS AD', 'KH KC']);
+assert.ok(Math.abs(r[0].equity - 0.82) < 0.02, 'AA vs KK ≈ 82 % : ' + r[0].equity);
+assert.ok(Math.abs(r[0].equity + r[1].equity - 1) < 1e-9, 'somme = 100 %');
+r = ek(['AH KH', '2C 2D'], 'QH JH 3S');                       // flop : calcul exact (990 tableaux)
+assert.ok(Math.abs(r[0].equity + r[1].equity - 1) < 1e-9);
+assert.ok(r[0].equity > 0.55 && r[0].equity < 0.75, 'tirage quinte flush/couleur + overcards vs 22 : ' + r[0].equity);
+r = ek(['AH KH', '2C 2D'], 'QH JH 3S 9C 4D');                  // tableau complet : 0 / 100
+assert.deepStrictEqual(r.map((x) => x.equity), [0, 1]);
+r = ek(['AH KD', 'AC KS'], 'QH JD 2S 3C');                     // turn : split quasi certain
+assert.ok(r[0].tie > 0.9 && Math.abs(r[0].equity - 0.5) < 0.05, 'AK vs AK = partage');
+r = ek(['AS AD', 'KH KC', '7S 2D']);
+assert.ok(Math.abs(r.reduce((a, x) => a + x.equity, 0) - 1) < 1e-9, '3 mains : somme = 100 %');
+console.log('✓ équité tapis : AA/KK ≈ ' + Math.round(ek(['AS AD', 'KH KC'])[0].equity * 100) + ' %, calcul exact au flop/turn, partages');

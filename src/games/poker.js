@@ -70,7 +70,7 @@ class PokerRoom extends BaseRoom {
   initPlayer(p) {
     Object.assign(p, {
       hole: [], bet: 0, contributed: 0, folded: false, allIn: false, inHand: false, acted: false,
-      canRaise: true, lastAction: null, showCards: false, best: null, won: 0, startChips: 0
+      canRaise: true, lastAction: null, showCards: false, best: null, won: 0, startChips: 0, eq: null
     });
   }
 
@@ -98,8 +98,16 @@ class PokerRoom extends BaseRoom {
   resetHandFields(p) {
     Object.assign(p, {
       hole: [], bet: 0, contributed: 0, folded: false, allIn: false, inHand: false, acted: false,
-      canRaise: true, lastAction: null, showCards: false, best: null, won: 0
+      canRaise: true, lastAction: null, showCards: false, best: null, won: 0, eq: null
     });
+  }
+
+  /** % de victoire de chaque main retournée (tapis et suivi), recalculé à chaque carte. */
+  computeEquities() {
+    const live = this.live().filter((p) => p.showCards);
+    if (live.length < 2) return;
+    const res = PE.equityKnown(live.map((p) => p.hole), this.board, 3000);
+    live.forEach((p, i) => { p.eq = res[i]; });
   }
 
   // ---------------------------------------------------------------- cartes
@@ -221,6 +229,8 @@ class PokerRoom extends BaseRoom {
       const runout = this.actionable().length <= 1;
       if (runout) this.revealLive();
       this.phase = street;
+      // pendant la distribution de la rue, les % affichés sont périmés : on les marque « en calcul »
+      for (const p of this.live()) if (p.eq) p.eq = { ...p.eq, pending: true };
       this.deck.pop(); // carte brûlée
       const n = street === 'flop' ? 3 : 1;
       for (let i = 0; i < n; i++) {
@@ -231,6 +241,7 @@ class PokerRoom extends BaseRoom {
         if (!alive()) return;
       }
       this.say(street === 'flop' ? 'pkFlop' : street === 'turn' ? 'pkTurn' : 'pkRiver', { cards: this.board.map(cardLabel).join(' ') });
+      if (runout) this.computeEquities();
       this.broadcast();
       await this.sleep(runout ? 1500 : 700);
       if (!alive()) return;
@@ -254,6 +265,7 @@ class PokerRoom extends BaseRoom {
     if (live.length > 1 && !live.every((p) => p.showCards)) {
       for (const p of live) p.showCards = true;
       this.say('pkShowdown');
+      this.computeEquities();
     }
   }
 
@@ -443,6 +455,7 @@ class PokerRoom extends BaseRoom {
         p.showCards = true;
         p.best = PE.best(p.hole.concat(this.board));
       }
+      if (live.some((p) => p.eq)) this.computeEquities(); // tableau complet : 100 % / 0 %
       for (const pot of this.buildPots()) {
         const contenders = pot.eligible.length ? pot.eligible : live;
         const top = Math.max(...contenders.map((p) => p.best.score));
@@ -571,6 +584,7 @@ class PokerRoom extends BaseRoom {
             lastAction: p.lastAction,
             hole: p.hole.map((c) => (visible ? c : { id: c.id, hidden: true })),
             handName: (showAll || p.showCards) && p.best && !p.folded ? p.best.name : null,
+            equity: p.showCards && !p.folded && p.eq ? p.eq : null,
             bestIds: showAll && p.best && !p.folded ? p.best.cards.map((c) => c.id) : [],
             won: p.won
           };
