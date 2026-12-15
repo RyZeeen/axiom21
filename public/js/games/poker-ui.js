@@ -7,6 +7,17 @@
   let hint = null;
   let hintKey = '';
   let wonShown = -1;
+  // Cacher ses propres cartes sur son écran (anti-regard par-dessus l'épaule). Mémorisé dans le navigateur.
+  const hidden = () => !!(A && A.prefs.pkHideCards);
+  /** Cartes masquées seulement pendant la main : à l'abattage, elles sont publiques de toute façon. */
+  const masking = (st) => hidden() && st.phase !== 'handover';
+  function toggleHide() {
+    A.prefs.pkHideCards = !hidden();
+    A.savePrefs();
+    window.Sound.play('flip');
+    A.resetDock();
+    A.render();
+  }
   const PE = window.PokerEval;
 
   const L = {
@@ -91,6 +102,7 @@
         el.innerHTML = `<div class="pk-cards hand"></div><div class="pk-bet"></div><div class="pk-btn hidden">D</div>
           <div class="plate"><div class="avatar"></div><div class="plate-txt"><div class="plate-name"></div><div class="plate-chips"></div></div></div>
           <div class="pk-tag hidden"></div><div class="pk-hand hidden"></div>`;
+        el.querySelector('.pk-cards').addEventListener('click', () => { if (el.classList.contains('me')) toggleHide(); });
         box.appendChild(el);
       }
       const ps = pos[p.id];
@@ -108,7 +120,10 @@
       const cards = A.$('.pk-cards', el);
       const f = isMe ? 0.2 : 0.27;
       Object.assign(cards.style, { left: (ps.dx * f).toFixed(1) + 'px', top: (ps.dy * f - (isMe ? 64 : 34)).toFixed(1) + 'px' });
-      A.syncHand(cards, p.hole || []);
+      const hole = p.hole || [];
+      A.syncHand(cards, isMe && masking(st) ? hole.map((c) => ({ id: c.id, hidden: true })) : hole);
+      cards.classList.toggle('masked', isMe && masking(st) && hole.length > 0);
+      cards.title = isMe && hole.length ? (masking(st) ? 'Cliquez pour voir vos cartes (V)' : 'Cliquez pour cacher vos cartes (V)') : '';
       // mise devant le joueur
       const bet = A.$('.pk-bet', el);
       const bf = 0.5;
@@ -170,6 +185,7 @@
 
   function myHandName(st) {
     const me = A.me;
+    if (masking(st)) return null;
     if (!me || !me.hole || me.hole.length < 2 || me.hole[0].hidden) return null;
     const cards = me.hole.concat(st.board || []);
     if (cards.length < 5) {
@@ -214,7 +230,7 @@
     if (turn && (!raiseTo || raiseTo < a.minRaiseTo || raiseTo > a.maxRaiseTo)) raiseTo = a.minRaiseTo;
     const handName = myHandName(st);
     const turnP = st.turn ? st.players.find((p) => p.id === st.turn.playerId) : null;
-    const key = JSON.stringify([st.phase, turn, a, raiseTo, me.seat, me.chips, me.inHand, me.folded, handName, turnP && turnP.id, st.canRebuy, hint && hint.advice, st.round, me.won]);
+    const key = JSON.stringify([st.phase, turn, a, raiseTo, me.seat, me.chips, me.inHand, me.folded, handName, turnP && turnP.id, st.canRebuy, hint && hint.advice, st.round, me.won, hidden()]);
     if (!A.dockKey(key)) return;
 
     if (me.seat === null) {
@@ -227,7 +243,9 @@
       right.innerHTML = '';
       return;
     }
-    const hintBox = hint && hint.advice && me.inHand && !me.folded
+    const hasCards = me.inHand && me.hole && me.hole.length > 0 && st.phase !== 'handover';
+    const eyeBtn = hasCards ? `<button class="btn btn-sm btn-ghost pk-eye" data-pk="eye">${masking(st) ? '👁 Voir mes cartes' : '🙈 Cacher mes cartes'} <kbd>V</kbd></button>` : '';
+    const hintBox = masking(st) ? '' : hint && hint.advice && me.inHand && !me.folded
       ? `<div class="hint-box"><b>Équité ≈ ${Math.round(hint.eq * 100)} %</b> contre ${hint.opp} adversaire${hint.opp > 1 ? 's' : ''}<br>${A.esc(hint.advice)}</div>`
       : me.inHand && !me.folded && handName ? '<button class="btn btn-sm hint-btn" data-pk="hint">✦ Conseil AXIOM <kbd>H</kbd></button>' : '';
 
@@ -248,7 +266,7 @@
         </div>
         <button class="btn act double" data-pk="raise">${raiseLabel} <b id="pkRaiseVal">${A.fmt(raiseTo)}</b><kbd>R</kbd></button>` : ''}
         <button class="btn act split" data-pk="allin">Tapis ${A.fmt(me.chips + me.bet)}<kbd>A</kbd></button>`;
-      right.innerHTML = (handName ? `<div class="hint-box"><b>${A.esc(handName)}</b></div>` : '') + hintBox;
+      right.innerHTML = eyeBtn + (handName ? `<div class="hint-box"><b>${A.esc(handName)}</b></div>` : '') + hintBox;
       return;
     }
     let msg = '';
@@ -267,7 +285,7 @@
         else { msg = turnP ? `Au tour de ${turnP.name}` : 'Distribution…'; sub = handName ? 'Votre main : ' + handName : ''; }
     }
     c.innerHTML = `<div class="dock-msg">${A.esc(msg)}<small>${A.esc(sub)}${st.phase === 'handover' || (turnP && !turnP.isBot) ? ' <span data-countdown></span>' : ''}</small></div>` + (st.phase === 'handover' && st.hostId === st.you ? '<button class="btn btn-ghost btn-sm" data-pk="lobby">Pause / salon</button>' : '');
-    right.innerHTML = hintBox || `<div class="hint-box muted">Blindes <b>${A.fmt(st.blinds.sb)}/${A.fmt(st.blinds.bb)}</b>${st.settings.blindsEvery ? `<br>Elles doublent toutes les ${st.settings.blindsEvery} mains` : ''}</div>`;
+    right.innerHTML = eyeBtn + (hintBox || `<div class="hint-box muted">Blindes <b>${A.fmt(st.blinds.sb)}/${A.fmt(st.blinds.bb)}</b>${st.settings.blindsEvery ? `<br>Elles doublent toutes les ${st.settings.blindsEvery} mains` : ''}</div>`);
   }
 
   async function doAction(action) {
@@ -299,6 +317,7 @@
     if (w === 'rebuy') return A.call('rebuy');
     if (w === 'lobby') return A.call('room:lobby');
     if (w === 'hint') { hintKey = ''; computeHint(st); return; }
+    if (w === 'eye') { toggleHide(); return; }
     doAction(w);
   }
 
@@ -312,8 +331,9 @@
   /** Renvoie true si la touche est un raccourci poker (même hors de son tour, pour ne pas ouvrir le chat par erreur). */
   function onKey(e, key) {
     const st = A.st;
-    if (!['f', 'c', 'r', 'a', 'h'].includes(key)) return false;
+    if (!['f', 'c', 'r', 'a', 'h', 'v'].includes(key)) return false;
     e.preventDefault();
+    if (key === 'v') { toggleHide(); return true; }
     if (key === 'h') { if (A.me && A.me.inHand && !A.me.folded) { hintKey = ''; computeHint(st); } return true; }
     if (!myTurn(st)) return true;
     const a = st.actions;
@@ -389,7 +409,7 @@
         <li>Tapis de départ ${A.fmt(s.startingChips)}${s.allowRebuy ? ' · recave quand vous êtes à sec' : ''}</li>
         <li>${s.turnTime} s pour jouer (sinon check, ou couché s'il faut payer)</li>
         <li>Relance minimale = dernière relance ; un tapis incomplet ne rouvre pas les relances. Pots secondaires gérés automatiquement.</li></ul>
-        <h4>Raccourcis</h4><ul><li><kbd>F</kbd> se coucher · <kbd>C</kbd> checker/suivre · <kbd>R</kbd> relancer · <kbd>A</kbd> tapis · <kbd>H</kbd> conseil</li></ul>`;
+        <h4>Raccourcis</h4><ul><li><kbd>F</kbd> se coucher · <kbd>C</kbd> checker/suivre · <kbd>R</kbd> relancer · <kbd>A</kbd> tapis · <kbd>H</kbd> conseil · <kbd>V</kbd> cacher/voir mes cartes</li></ul>`;
     },
     fields: [
       { k: 'smallBlind', label: 'Petite blinde', type: 'number', min: 1 },
@@ -402,7 +422,8 @@
       { k: 'dealerSpeed', label: 'Vitesse', type: 'select', opts: [['slow', 'Posée'], ['normal', 'Normale'], ['fast', 'Rapide']] },
       { k: 'allowRebuy', label: 'Recave autorisée', type: 'toggle' },
       { k: 'roast', label: 'Croupier insolent (langage grossier, 18+)', type: 'toggle' },
-      { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' }
+      { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' },
+      { k: 'isPrivate', label: 'Table privée (cachée de la liste des tables)', type: 'toggle' }
     ]
   };
 })();

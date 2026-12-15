@@ -18,6 +18,25 @@ function client(url, label) {
   await new Promise((r) => (server.listening ? r() : server.once('listening', r)));
   const url = 'http://localhost:' + server.address().port;
 
+  // ---------------------------------------------------------------- LISTE DES TABLES
+  {
+    const H = client(url, 'H');
+    const V = client(url, 'V');
+    const pub = await H.emit('room:create', { name: 'Hôte', game: 'roulette' });
+    const priv = await V.emit('room:create', { name: 'Discret', game: 'poker', settings: { isPrivate: true } });
+    const W = client(url, 'W');
+    const { rooms } = await W.emit('rooms:list');
+    assert.ok(rooms.some((r) => r.code === pub.code && r.game === 'roulette' && r.humans === 1), 'table publique listée');
+    assert.ok(!rooms.some((r) => r.code === priv.code), 'table privée cachée');
+    const info = rooms.find((r) => r.code === pub.code);
+    assert.ok(!('players' in info && Array.isArray(info.players)) && !JSON.stringify(info).includes('token'), 'aucune donnée privée');
+    // l'hôte rend sa table privée depuis le salon → elle disparaît
+    await H.emit('room:settings', { settings: { isPrivate: true } });
+    assert.ok(!(await W.emit('rooms:list')).rooms.some((r) => r.code === pub.code));
+    [H, V, W].forEach((c) => c.s.close());
+    console.log('✓ liste des tables : publiques visibles, privées cachées, aucune donnée sensible');
+  }
+
   // ---------------------------------------------------------------- POKER
   {
     const A = client(url, 'A');

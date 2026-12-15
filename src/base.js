@@ -14,6 +14,8 @@ const COLORS = ['#f5c542', '#4fd1c5', '#f56565', '#9f7aea', '#48bb78', '#ed8936'
 const BOT_NAMES = ['Turing', 'Lovelace', 'Hopper', 'Babbage', 'Shannon', 'Hamilton', 'Knuth', 'Dijkstra', 'Ritchie', 'Torvalds'];
 
 const r2 = (n) => Math.round(n * 100) / 100;
+const ROUTINE = new Set(['betsOpen', 'noMoreBets', 'rlBets', 'rlNoMore', 'bcBets', 'bcThird', 'pkNewHand', 'pkFlop', 'pkTurn', 'pkRiver',
+  'dealerStands', 'dealerReveal', 'noDealerBJ', 'pkBet', 'twentyOne']);
 
 function clampInt(v, min, max, def) {
   const n = Number(v);
@@ -86,7 +88,7 @@ class BaseRoom {
   withCommon(s, input, old) {
     const i = input && typeof input === 'object' ? input : {};
     const roastHard = bool(i.roastHard, !!old.roastHard);
-    return { ...s, roast: roastHard || bool(i.roast, !!old.roast), roastHard };
+    return { ...s, roast: roastHard || bool(i.roast, !!old.roast), roastHard, isPrivate: bool(i.isPrivate, !!old.isPrivate) };
   }
 
   /** Commentaire d'action, uniquement en mode « Sans filtre », sans inonder la table. */
@@ -239,6 +241,8 @@ class BaseRoom {
   }
 
   say(key, vars) {
+    // annonces de routine : pas à chaque fois, sinon le croupier ne se tait jamais (sauf au premier tour)
+    if (ROUTINE.has(key) && this.round > 1 && Math.random() < 0.6) return;
     const mode = this.settings.roastHard ? 2 : this.settings.roast ? 1 : 0;
     const text = dealer.say(key, vars, mode);
     this._lastSay = Date.now();
@@ -288,6 +292,35 @@ class BaseRoom {
       profit: r2(p.chips + this.committed(p) - p.buyIn),
       streak: p.streak,
       stats: p.stats
+    };
+  }
+
+  /** Mises/blindes en un mot, pour la liste publique des tables. */
+  stakesLabel() {
+    const s = this.settings;
+    return `${s.minBet}–${s.maxBet}`;
+  }
+
+  /** Résumé public d'une table (liste « Tables en cours »). Aucune donnée privée : pas de jetons, pas de cartes. */
+  publicInfo() {
+    const seated = this.seated().filter((p) => !p.left);
+    const host = this.players.get(this.hostId);
+    return {
+      code: this.code,
+      game: this.game,
+      host: host ? host.name : null,
+      players: seated.length,
+      humans: seated.filter((p) => !p.isBot).length,
+      bots: seated.filter((p) => p.isBot).length,
+      maxSeats: this.settings.maxSeats,
+      spectators: this.members.filter((p) => p.seat === null && !p.left).length,
+      full: this.players.size >= MAX_MEMBERS,
+      phase: this.phase,
+      round: this.round,
+      stakes: this.stakesLabel(),
+      roast: !!this.settings.roast,
+      roastHard: !!this.settings.roastHard,
+      age: Math.round((Date.now() - this.createdAt) / 1000)
     };
   }
 

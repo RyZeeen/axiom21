@@ -65,6 +65,7 @@ class PokerRoom extends BaseRoom {
   }
 
   sanitize(input, base) { return sanitize(input, base); }
+  stakesLabel() { return `blindes ${this.blinds.sb}/${this.blinds.bb}`; }
 
   initPlayer(p) {
     Object.assign(p, {

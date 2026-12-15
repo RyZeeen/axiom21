@@ -128,6 +128,7 @@
 
     socket.on('connect', async () => {
       warned = false;
+      if (!session) startRoomsPolling();
       if (session && session.code && session.token) {
         const r = await emit('room:resume', session);
         if (r.ok) enterGame(r.code);
@@ -174,6 +175,7 @@
   function showHome() {
     $('#game').classList.add('hidden');
     $('#home').classList.remove('hidden');
+    startRoomsPolling();
     S.st = null;
     S.me = null;
     $('#seats').innerHTML = '';
@@ -189,6 +191,7 @@
   }
 
   function enterGame(code) {
+    clearInterval(roomsTimer);
     $('#home').classList.add('hidden');
     $('#game').classList.remove('hidden');
     const url = new URL(location.href);
@@ -283,6 +286,64 @@
       if (r.ok) { saveSession(r.code, r.token); enterGame(r.code); }
     });
     (qRoom ? nameI : nameI).focus();
+
+    $('#refreshRooms').addEventListener('click', () => { Sound.play('click'); refreshRooms(); });
+    $('#roomsFilter').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-f]');
+      if (!b) return;
+      roomsFilter = b.dataset.f;
+      $$('#roomsFilter [data-f]').forEach((x) => x.classList.toggle('on', x === b));
+      renderRooms();
+    });
+    $('#roomList').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-join]');
+      if (!b || b.disabled) return;
+      codeI.value = b.dataset.join;
+      $('#btnJoin').click();
+    });
+  }
+
+  // ---------------------------------------------------------------- tables en cours (accueil)
+  let roomsFilter = 'all';
+  let roomsTimer = null;
+  let lastRooms = [];
+  const PHASES = { lobby: 'Au salon', betting: 'Mises', dealing: 'Distribution', insurance: 'Assurance', playing: 'En jeu', dealer: 'Croupier', settle: 'Résultats',
+    waiting: 'Attend des joueurs', preflop: 'Préflop', flop: 'Flop', turn: 'Turn', river: 'River', handover: 'Fin de main', spinning: 'La bille tourne', result: 'Résultat' };
+
+  async function refreshRooms() {
+    if ($('#home').classList.contains('hidden') || !S.socket || !S.socket.connected) return;
+    const r = await emit('rooms:list');
+    if (r.ok) { lastRooms = r.rooms; renderRooms(); }
+  }
+
+  function renderRooms() {
+    const list = $('#roomList');
+    const rooms = lastRooms.filter((r) => roomsFilter === 'all' || r.game === roomsFilter);
+    if (!rooms.length) {
+      list.innerHTML = `<li class="room-empty">${lastRooms.length ? 'Aucune table de ce jeu pour l\'instant.' : 'Aucune table publique en cours.'}<br><small>Créez la vôtre, elle apparaîtra ici pour les autres.</small></li>`;
+      return;
+    }
+    list.innerHTML = rooms.map((r) => {
+      const g = GAME_INFO[r.game] || GAME_INFO.blackjack;
+      const seatsFull = r.players >= r.maxSeats;
+      const label = r.full ? 'Pleine' : seatsFull ? 'Regarder' : 'Rejoindre';
+      const who = `${r.humans} joueur${r.humans > 1 ? 's' : ''}${r.bots ? ` + ${r.bots} bot${r.bots > 1 ? 's' : ''}` : ''}`;
+      return `<li class="room-item g-${r.game}">
+        <i class="room-ico">${g.icon}</i>
+        <div class="room-main">
+          <b>${esc(g.label)} <span class="room-code">${esc(r.code)}</span>${r.roast ? `<em class="room-badge" title="Croupier insolent">${r.roastHard ? '🔥 SANS FILTRE' : '🔥 18+'}</em>` : ''}</b>
+          <small>${r.host ? 'Table de ' + esc(r.host) + ' · ' : ''}${who} · ${r.players}/${r.maxSeats} places${r.spectators ? ` · ${r.spectators} spect.` : ''}</small>
+          <small class="room-meta">${esc(PHASES[r.phase] || r.phase)}${r.round ? ` · ${r.game === 'poker' ? 'main' : 'tour'} ${r.round}` : ''} · ${esc(r.stakes)}</small>
+        </div>
+        <button class="btn ${seatsFull ? 'btn-ghost' : 'btn-gold'} btn-sm" data-join="${esc(r.code)}" ${r.full ? 'disabled' : ''}>${label}</button>
+      </li>`;
+    }).join('');
+  }
+
+  function startRoomsPolling() {
+    clearInterval(roomsTimer);
+    refreshRooms();
+    roomsTimer = setInterval(refreshRooms, 4000);
   }
 
   function setBack(theme) {
@@ -1154,7 +1215,8 @@
     { k: 'sidePerfectPairs', label: 'Side bet Paires parfaites', type: 'toggle' },
     { k: 'side21p3', label: 'Side bet 21+3', type: 'toggle' },
     { k: 'roast', label: 'Croupier insolent (langage grossier, 18+)', type: 'toggle' },
-    { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' }
+    { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' },
+    { k: 'isPrivate', label: 'Table privée (cachée de la liste des tables)', type: 'toggle' }
   ];
 
   const fieldsFor = () => (UI() ? UI().fields : FIELDS);
@@ -1323,6 +1385,7 @@
     'pkFlop', 'pkTurn', 'pkRiver', 'pkNewHand', 'pkBet', 'pkRaise', 'double', 'twentyOne', 'dealerStands', 'dealerReveal', 'noDealerBJ', 'timeout']);
   const sayQueue = [];
   let saying = null;
+  let sayQuietUntil = 0; // pause obligatoire entre deux répliques
 
   function onSay(m) {
     // le journal reçoit tout, immédiatement
@@ -1330,30 +1393,29 @@
     addLine($('#logList'), `<time>${time}</time>${esc(m.text)}`);
     if (CHAT_KEYS.has(m.key)) addLine($('#chatList'), `<b>AXIOM</b>${esc(m.text)}`, 'from-ai');
     m.prio = SAY_HIGH.has(m.key) ? 2 : SAY_LOW.has(m.key) ? 0 : 1;
+    const busy = !!saying || Date.now() < sayQuietUntil;
+    // s'il parle déjà (ou fait sa pause), les piques et commentaires passent à la trappe
+    if (busy && m.prio === 0) return;
     sayQueue.push(m);
-    // embouteillage : on jette d'abord les piques, puis les répliques normales les plus anciennes
-    while (sayQueue.length > 2) {
-      let k = sayQueue.findIndex((x) => x.prio === 0);
-      if (k < 0) k = sayQueue.findIndex((x) => x.prio === 1);
-      if (k < 0) k = 0;
-      sayQueue.splice(k, 1);
+    // au plus UNE réplique en attente : on garde la plus importante (la plus récente à égalité)
+    if (sayQueue.length > 1) {
+      sayQueue.sort((a, b) => b.prio - a.prio || b.ts - a.ts);
+      sayQueue.length = 1;
     }
     // une réplique importante écourte une simple pique en cours
-    if (saying && saying.prio === 0 && m.prio === 2 && Date.now() - saying.at > 900) { clearTimeout(onSay.next); showNextSay(); return; }
-    if (!saying) showNextSay();
+    if (saying && saying.prio === 0 && m.prio === 2 && Date.now() - saying.at > 900) { clearTimeout(onSay.next); sayQuietUntil = 0; showNextSay(); return; }
+    if (!saying) {
+      const wait = Math.max(0, sayQuietUntil - Date.now());
+      clearTimeout(onSay.next);
+      onSay.next = setTimeout(showNextSay, wait);
+    }
   }
 
   function showNextSay() {
     const ai = $('#ai');
     const bubble = $('#speech');
     const m = sayQueue.shift();
-    if (!m) {
-      saying = null;
-      onSay.hide = setTimeout(() => bubble.classList.remove('show'), 1200);
-      ai.classList.remove('talking');
-      return;
-    }
-    clearTimeout(onSay.hide);
+    if (!m) { saying = null; return; }
     saying = { prio: m.prio, at: Date.now() };
     $('#speechText').textContent = m.text;
     bubble.classList.add('show');
@@ -1363,9 +1425,8 @@
     ai.classList.remove('mood-happy', 'mood-alert');
     if (['dealerBJ', 'houseWins', 'bust'].includes(m.key)) ai.classList.add('mood-alert');
     else if (['playerBJ', 'tableWins', 'dealerBust', 'welcome', 'twentyOne'].includes(m.key)) ai.classList.add('mood-happy');
-    // temps de lecture : ~2 s + 55 ms par caractère, entre 2,4 et 5,5 s (plus court s'il reste du monde à afficher)
-    let ms = Math.max(2400, Math.min(5500, 2000 + m.text.length * 55));
-    if (sayQueue.length && m.prio < 2) ms = Math.max(2000, ms * 0.75);
+    // temps de lecture : ~1,8 s + 45 ms par caractère, entre 2,4 et 4,8 s
+    const ms = Math.max(2400, Math.min(4800, 1800 + m.text.length * 45));
     let spoken = false;
     if (prefs.voice && 'speechSynthesis' in window) {
       try {
@@ -1375,14 +1436,24 @@
         if (frVoice) u.voice = frVoice;
         u.rate = 1.1;
         u.pitch = 0.8;
-        u.onend = () => { if (spoken) { clearTimeout(onSay.next); onSay.next = setTimeout(showNextSay, 250); } };
+        u.onend = () => { if (spoken) endSay(); };
         spoken = true;
         speechSynthesis.speak(u);
-        ms = Math.max(ms, 9000); // la fin de la voix déclenche la suite (filet de sécurité à 9 s)
       } catch (_) { spoken = false; }
     }
     clearTimeout(onSay.next);
-    onSay.next = setTimeout(showNextSay, ms);
+    onSay.next = setTimeout(endSay, spoken ? 9000 : ms); // avec la voix, c'est la fin de la phrase qui décide (sécurité 9 s)
+  }
+
+  /** Fin d'une réplique : la bulle disparaît, puis vraie pause de silence avant la suivante. */
+  function endSay() {
+    clearTimeout(onSay.next);
+    $('#speech').classList.remove('show');
+    $('#ai').classList.remove('talking');
+    saying = null;
+    const pause = 2500 + Math.random() * 2500;
+    sayQuietUntil = Date.now() + pause;
+    if (sayQueue.length) onSay.next = setTimeout(showNextSay, pause);
   }
 
   function onFx(f) {

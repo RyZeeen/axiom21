@@ -289,7 +289,8 @@
       { k: 'dealerSpeed', label: 'Vitesse', type: 'select', opts: [['slow', 'Posée'], ['normal', 'Normale'], ['fast', 'Rapide']] },
       { k: 'allowRebuy', label: 'Recave autorisée', type: 'toggle' },
       { k: 'roast', label: 'Croupier insolent (langage grossier, 18+)', type: 'toggle' },
-      { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' }
+      { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' },
+      { k: 'isPrivate', label: 'Table privée (cachée de la liste des tables)', type: 'toggle' }
     ]
   };
 })();

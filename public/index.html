@@ -10,13 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=2.3.0" />
-  <link rel="stylesheet" href="css/games.css?v=2.3.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.5.0" />
+  <link rel="stylesheet" href="css/games.css?v=2.5.0" />
 </head>
 <body>
   <!-- ============================== ACCUEIL ============================== -->
   <section id="home" class="screen">
     <div class="home-deco" id="homeDeco" aria-hidden="true"></div>
+    <div class="home-wrap">
     <div class="home-panel">
       <div class="logo">
         <div class="logo-mark">
@@ -53,6 +54,19 @@
         </div>
       </div>
       <p class="home-foot">Blackjack, poker, roulette, baccara. Partagez le code à 5 caractères avec vos amis — jusqu'à 10 joueurs par table, bots IA inclus.</p>
+    </div>
+    <aside class="home-panel rooms-panel" aria-labelledby="roomsTitle">
+      <div class="rooms-head">
+        <h2 id="roomsTitle">Tables en cours</h2>
+        <span class="live-dot" title="Mise à jour automatique"></span>
+        <button class="icon-btn" id="refreshRooms" title="Actualiser"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" /></svg></button>
+      </div>
+      <div class="rooms-filter" id="roomsFilter">
+        <button class="on" data-f="all">Tous</button><button data-f="blackjack">Blackjack</button><button data-f="poker">Poker</button><button data-f="roulette">Roulette</button><button data-f="baccarat">Baccara</button>
+      </div>
+      <ul class="room-list" id="roomList"><li class="room-empty">Chargement…</li></ul>
+      <p class="home-foot">Seules les tables publiques apparaissent. L'hôte peut cocher « Table privée » dans le salon.</p>
+    </aside>
     </div>
   </section>
 
@@ -216,7 +230,7 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <canvas id="confetti" aria-hidden="true"></canvas>
 
-  <script src="config.js?v=2.3.0"></script>
+  <script src="config.js?v=2.5.0"></script>
   <script>
     // Charge le client Socket.IO depuis le serveur de jeu (même origine ou BJ_CONFIG.SERVER_URL)
     (function () {
@@ -228,14 +242,14 @@
       document.head.appendChild(s);
     })();
   </script>
-  <script src="js/strategy.js?v=2.3.0"></script>
-  <script src="js/pokereval.js?v=2.3.0"></script>
-  <script src="js/roulette-rules.js?v=2.3.0"></script>
-  <script src="js/cards.js?v=2.3.0"></script>
-  <script src="js/sound.js?v=2.3.0"></script>
-  <script src="js/games/poker-ui.js?v=2.3.0"></script>
-  <script src="js/games/roulette-ui.js?v=2.3.0"></script>
-  <script src="js/games/baccarat-ui.js?v=2.3.0"></script>
-  <script src="js/app.js?v=2.3.0"></script>
+  <script src="js/strategy.js?v=2.5.0"></script>
+  <script src="js/pokereval.js?v=2.5.0"></script>
+  <script src="js/roulette-rules.js?v=2.5.0"></script>
+  <script src="js/cards.js?v=2.5.0"></script>
+  <script src="js/sound.js?v=2.5.0"></script>
+  <script src="js/games/poker-ui.js?v=2.5.0"></script>
+  <script src="js/games/roulette-ui.js?v=2.5.0"></script>
+  <script src="js/games/baccarat-ui.js?v=2.5.0"></script>
+  <script src="js/app.js?v=2.5.0"></script>
 </body>
 </html>

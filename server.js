@@ -151,6 +151,17 @@ io.on('connection', (socket) => {
     return { code: room.code, token: p.token, playerId: p.id };
   });
 
+  /** Liste publique des tables actives (hors tables privées). Réponse en ack, sans entrer dans une salle. */
+  on('rooms:list', false, () => {
+    const list = [];
+    for (const room of rooms.values()) {
+      if (room.destroyed || room.settings.isPrivate || !room.hasActiveHumans()) continue;
+      list.push(room.publicInfo());
+    }
+    list.sort((a, b) => b.humans - a.humans || b.players - a.players || a.age - b.age);
+    return { rooms: list.slice(0, 60) };
+  });
+
   on('room:resume', false, ({ code, token }) => {
     if (ctx) return { code: ctx.room.code, playerId: ctx.player.id };
     const room = rooms.get(normCode(code));

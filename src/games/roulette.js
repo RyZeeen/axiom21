@@ -49,6 +49,7 @@ class RouletteRoom extends BaseRoom {
   }
 
   sanitize(input, base) { return sanitize(input, base); }
+  stakesLabel() { return `${this.settings.minBet}–${this.settings.maxTotal}`; }
 
   initPlayer(p) {
     Object.assign(p, { bets: {}, stack: [], lastBets: null, wagered: 0, payout: 0, wins: [], ready: false });

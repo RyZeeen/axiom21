@@ -533,7 +533,8 @@
       { k: 'laPartage', label: 'La partage (zéro : moitié rendue)', type: 'toggle' },
       { k: 'allowRebuy', label: 'Recave autorisée', type: 'toggle' },
       { k: 'roast', label: 'Croupier insolent (langage grossier, 18+)', type: 'toggle' },
-      { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' }
+      { k: 'roastHard', label: 'Sans filtre : encore plus cru + commente tout (18+)', type: 'toggle' },
+      { k: 'isPrivate', label: 'Table privée (cachée de la liste des tables)', type: 'toggle' }
     ]
   };
 })();
